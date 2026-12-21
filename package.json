@@ -1,7 +1,7 @@
 {
   "name": "dsh-checkin-all",
-  "version": "1.5.10",
-  "description": "每日自动签到领积分：内置 MiniMax Code、WPS 灵犀、百度 DuMate、AStudio、Qoder、Trae、豆包、华为 CodeArts、腾讯 WorkBuddy（国内版 / 国际版）、商汤小浣熊、天翼 AI（TeleAgent）、OfficeAce（华为云）、有道 LobsterAI 十五个服务，外加 Epic 每周免费游戏提醒与领取（本周送哪几款、自动查游戏库、多账号 / 多地区各领各的、假日神秘游戏），按服务支持本机 App 登录或手动配置凭据。支持多账号（多个账号、多个入口同时签互不冲突）、自定义签到服务（DIY 一份 JSON 就能加卡片）、连续签到记账、面板折叠排序。DeepSeek Harness (dsh) 插件。",
+  "version": "1.7.0",
+  "description": "Checkin Trio fork of dsh-checkin-all: unified CLI for WorkBuddy, Doubao and ZCode (CN/intl) check-in and plan claims. Keeps the upstream multi-account, ledger, dry-run and other providers.",
   "keywords": [
     "dsh-plugin",
     "dsh-plugins",
@@ -108,20 +108,29 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "dsh-checkin-all": "bin/dsh-checkin-all.js"
+    "dsh-checkin-all": "bin/dsh-checkin-all.js",
+    "trio-web": "bin/trio-web.js"
   },
   "files": [
     "bin",
     "lib",
     "plugin",
     "scripts",
+    "vendor",
     "web",
     "README.md",
+    "README.upstream.md",
+    "RESEARCH.md",
+    "THIRD_PARTY_NOTICES.md",
     "LICENSE",
     "docs"
   ],
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "status": "node bin/dsh-checkin-all.js status trio",
+    "dry": "node bin/dsh-checkin-all.js checkin trio --dry",
+    "checkin": "node bin/dsh-checkin-all.js checkin trio",
+    "web": "node bin/dsh-checkin-all.js web"
   },
   "engines": {
     "node": ">=20"
@@ -136,10 +145,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AIcivilization/dsh-checkin-all.git"
+    "url": "git+https://github.com/lihe-he/checkin-trio.git"
   },
-  "homepage": "https://github.com/AIcivilization/dsh-checkin-all#readme",
+  "homepage": "https://github.com/lihe-he/checkin-trio#readme",
   "bugs": {
-    "url": "https://github.com/AIcivilization/dsh-checkin-all/issues"
+    "url": "https://github.com/lihe-he/checkin-trio/issues"
   }
 }

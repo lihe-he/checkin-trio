@@ -15,7 +15,10 @@
 
 import { Runner } from '../lib/runner.js'
 import { loadConfig, loadState, saveConfig, providerConfig } from '../lib/store.js'
-import { setManual, getManual, loadSecrets, addAccount, listAccounts } from '../lib/checkin-secrets.js'
+import { setManual, getManual, loadSecrets, addAccount, addDoubao, loadDoubaos, listAccounts, editManual } from '../lib/checkin-secrets.js'
+import { normalizeCookie } from '../lib/providers/doubao.js'
+import { decodeJwtPayload } from '../lib/providers/zcode.js'
+import { randomUUID } from 'node:crypto'
 
 const argv = process.argv.slice(2)
 const command = (argv[0] || 'status').toLowerCase()
@@ -24,6 +27,11 @@ const rest = argv.slice(1).filter(a => !a.startsWith('-'))
 
 const log = (message) => console.log(message)
 const runner = new Runner({ log })
+
+// 这一组是 fork 的核心用途：WorkBuddy（国内 + 国际）/ 豆包 / ZCode（国内 + 国际）。
+// 其余上游服务仍保留，但不需要在 `checkin trio` / `cron trio` 里配置或参与。
+const TRIO_IDS = ['buddy', 'doubao', 'zcode', 'zcode-intl']
+const TRIO_LABEL = 'WorkBuddy / 豆包 / ZCode'
 
 const STATUS_TAG = { 1: '未到', 2: '可领', 3: '已领', 4: '未开放' }
 
@@ -56,13 +64,73 @@ function findProvider(text) {
     || m.name.toLowerCase().includes(t) || m.short.includes(text)) || null
 }
 
+async function runTrio({ trigger = 'manual', dryRun = false, scheduled = false } = {}) {
+  const metas = runner.meta().filter((m) => TRIO_IDS.includes(m.id))
+  const cfg = await loadConfig()
+  const allowed = scheduled ? metas.filter((m) => providerConfig(cfg, m.id).enabled) : metas
+  const chosen = []
+  for (const meta of allowed) {
+    try {
+      const provider = runner.providers.get(meta.id)
+      let configured = false
+      if (provider && typeof provider.loadAccounts === 'function') {
+        // 只看本地是否存了账号，避免为了「挑选目标」先发一次线上探测；
+        // 这样 --dry 才能真正做到没有任何网络请求。过期 token 也会进入
+        // 本轮，由 provider 统一报 needs_login。
+        configured = (await provider.loadAccounts()).length > 0
+      } else {
+        const acc = await runner.account(meta.id)
+        configured = Boolean(acc.loggedIn || String(acc.code || '').endsWith('_AUTH'))
+      }
+      if (configured) chosen.push(meta)
+    } catch { /* 未配置 / 查询失败的服务不进入本轮 */ }
+  }
+  if (!chosen.length) {
+    console.error(`没有已配置的 ${TRIO_LABEL} 账号。先运行 login（WorkBuddy / ZCode）或 set（豆包 / ZCode）。`)
+    process.exitCode = 1
+    return []
+  }
+  console.log(`本轮目标：${chosen.map((m) => m.short).join('、')}`)
+  const results = []
+  for (const meta of chosen) {
+    try {
+      results.push(await runner.run(meta.id, { trigger, dryRun }))
+    } catch (error) {
+      results.push(error.result || { ok: false, provider: meta.id, message: error.message })
+    }
+    const result = results[results.length - 1]
+    console.log(`${meta.short}：${result.message}`)
+    if (result.panel) printPanel(result.panel, meta.unit)
+  }
+  process.exitCode = results.every((r) => r.ok) ? 0 : 1
+  return results
+}
+
 async function main() {
   const metas = runner.meta()
+
+  if (command === 'web' || command === 'ui' || command === 'panel') {
+    const { runTrioWebCli } = await import('../lib/trio-web.js')
+    await runTrioWebCli(argv.slice(1))
+    return
+  }
 
   if (command === 'status') {
     const cfg = await loadConfig()
     const state = await loadState()
-    for (const meta of metas) {
+    const wanted = rest[0]
+    let listed = metas
+    if (wanted === 'trio' || wanted === '三件套') listed = metas.filter((m) => TRIO_IDS.includes(m.id))
+    else if (wanted) {
+      const one = findProvider(wanted)
+      if (!one) {
+        console.error(`不认识的服务：${wanted}（可用 trio，或运行 checkin --help 查看服务名）`)
+        process.exitCode = 2
+        return
+      }
+      listed = [one]
+    }
+    for (const meta of listed) {
       const own = providerConfig(cfg, meta.id)
       const account = await runner.account(meta.id).catch(e => ({ loggedIn: false, detail: e.message }))
       const ps = (state.providers && state.providers[meta.id]) || {}
@@ -89,6 +157,10 @@ async function main() {
   if (command === 'checkin' || command === 'sign' || command === '签到') {
     const target = findProvider(rest[0])
     const dryRun = flags.has('--dry') || flags.has('-d')
+    if (['trio', '三件套'].includes(String(rest[0] || '').toLowerCase())) {
+      await runTrio({ dryRun })
+      return
+    }
     if (target) {
       const result = await runner.run(target.id, { trigger: 'manual', dryRun })
       console.log(`${target.short}：${result.message}`)
@@ -112,6 +184,8 @@ async function main() {
     // WorkBuddy 可选指定产品线：login buddy intl（兼容老写法，等价于 login buddy-intl）
     const regionArg = rest[1]
     if (target === 'buddy' && regionArg === 'intl') target = 'buddy-intl'
+    if (target === 'zcode-cn') target = 'zcode'
+    if (target === 'zcode' && regionArg === 'intl') target = 'zcode-intl'
     const loginOpts = {}
     const info = await runner.loginStart(target, loginOpts)
     const browserFlow = !info.userCode
@@ -165,6 +239,7 @@ async function main() {
     }
     if (target === 'codearts') console.log(`登录成功，华为云凭据已保存（${result.expiresAt} 过期）`)
     else if (target === 'buddy' || target === 'buddy-intl') console.log(`登录成功，${result.product || 'WorkBuddy'} 凭据已保存`)
+    else if (target === 'zcode' || target === 'zcode-intl') console.log(`登录成功，${result.provider || 'ZCode'} 凭据已保存${result.account ? `（${result.account}）` : ''}`)
     else if (target === 'xiaohuanxiong') console.log(`登录成功，小浣熊凭据已保存（${result.account || '账号'}，当前 ${result.points ?? '?'} 积分）`)
     else if (target === 'teleagent') console.log(`登录成功，TeleAgent 凭据已保存（${result.account || '账号'}，当前 ${result.points ?? '?'} 积分）`)
     else if (target === 'lobsterai') console.log(`登录成功，LobsterAI 凭据已保存${result.account ? `（${result.account}）` : ''}`)
@@ -195,6 +270,13 @@ async function main() {
   if (command === 'cron') {
     const cfg = await loadConfig()
     if (!cfg.enabled) return
+    if (['trio', '三件套'].includes(String(rest[0] || '').toLowerCase())) {
+      const results = await runTrio({ trigger: 'auto', scheduled: true })
+      if (!results.length) return
+      for (const r of results) console.log(`${new Date().toISOString()} ${r.provider} ${r.outcome || ''} ${r.message || ''}`)
+      process.exitCode = results.every((r) => r.ok) ? 0 : 1
+      return
+    }
     const results = await runner.runAll({ trigger: 'auto' })
     for (const r of results) {
       const meta = metas.find(m => m.id === r.provider) || { short: r.provider }
@@ -229,6 +311,13 @@ async function main() {
       console.error('  codearts → "access_key_id,secret_access_key[,security_token]"')
       console.error('  buddy    → access_token（国内版，--region cn|intl 可指定产品线）')
       console.error('  buddy-intl → access_token（国际版，等同 buddy --region intl）')
+      console.error('  doubao   → 豆包网页完整 Cookie（至少含 sessionid 或 sessionid_ss）')
+      console.error('  zcode    → "jwt[|device_mid[|captcha]]"（国内版；--region intl 指定国际版）')
+      console.error('  zcode-intl → 同 zcode，国际版令牌（国内 / 国际 JWT 不通用）')
+      console.error('  autoclaw / autoclaw-intl → "access[|refresh[|deviceId]]"（智谱 AutoClaw）')
+      console.error('  loomy    → Loomy session（从浏览器登录态或导出工具取得）')
+      console.error('  kukuai   → 库库 AI 完整 Cookie（含 BDUSS；建议也带 PTOKEN / 同会话字段）')
+      console.error('  codebuddy-intl → CodeBuddy International 的 access_token（每日活跃会话）')
       console.error('  xiaohuanxiong → xhx_token 的值，或整条 Cookie')
       console.error('  teleagent → operationToken 的值，或整条 Cookie')
       console.error('  lobsterai → accessToken，或 accessToken,refreshToken（逗号分隔；也可以直接粘贴 {"accessToken":"…","refreshToken":"…"}）')
@@ -262,6 +351,126 @@ async function main() {
       entry = { access_key_id, secret_access_key, ...(security_token ? { security_token } : {}) }
     } else if (provider === 'buddy' || provider === 'buddy-intl') {
       entry = { access_token: value, region: provider === 'buddy-intl' || regionArg === 'intl' ? 'intl' : 'cn' }
+    } else if (provider === 'doubao') {
+      const cookie = normalizeCookie(value)
+      if (!/(?:^|;\s*)(?:sessionid|sessionid_ss)=[^;\s]+/.test(cookie)) {
+        console.error('豆包 Cookie 需要包含 sessionid 或 sessionid_ss（完整复制 Cookie 请求头值，不要带 "Cookie:" 前缀也可以）')
+        process.exitCode = 2
+        return
+      }
+      const id = await addDoubao({ cookie, ...(name ? { name } : {}) })
+      const total = (await loadDoubaos()).length
+      console.log(`已添加/更新豆包账号 #${id}${name ? `（${name}）` : ''}，现在共 ${total} 个豆包账号`)
+      return
+    } else if (provider === 'zcode' || provider === 'zcode-intl') {
+      const pieces = value.split('|').map((x) => x.trim())
+      const jwt = String(pieces[0] || '').replace(/^Bearer\s+/i, '').trim()
+      if (!jwt) {
+        console.error('ZCode 需要 JWT（可写成 "jwt|device_mid|captcha"，后两项可省）')
+        process.exitCode = 2
+        return
+      }
+      const region = provider === 'zcode-intl' || regionArg === 'intl' ? 'intl' : 'cn'
+      const payload = decodeJwtPayload(jwt)
+      let userId = payload.user_id || payload.userId || payload.sub || payload.uid || ''
+      if (typeof userId !== 'string' && typeof userId !== 'number') userId = ''
+      userId = String(userId || '').trim()
+      const existing = (await listAccounts('zcode')).find((a) =>
+        (a.region === 'intl' ? 'intl' : 'cn') === region
+        && ((userId && String(a.user_id || '') === userId) || String(a.jwt || '') === jwt))
+      const record = await addAccount('zcode', {
+        jwt,
+        region,
+        device_mid: pieces[1] || existing?.device_mid || randomUUID(),
+        ...(pieces[2] ? { captcha: pieces[2] } : {}),
+        ...(userId ? { user_id: userId } : {}),
+        ...(existing?.id ? { id: existing.id } : {}),
+        ...(name ? { name } : {}),
+      })
+      const total = (await listAccounts('zcode')).filter((a) => (a.region === 'intl' ? 'intl' : 'cn') === region).length
+      console.log(`已添加/更新 ${provider} 账号 #${record.id}${name ? `（${name}）` : ''}，该区域现有 ${total} 个账号`)
+      return
+    } else if (provider === 'autoclaw' || provider === 'autoclaw-intl') {
+      const pieces = value.split('|').map((x) => x.trim())
+      const access = String(pieces[0] || '').replace(/^Bearer\s+/i, '').trim()
+      if (!access) {
+        console.error('AutoClaw 需要 access token（可写成 "access|refresh|deviceId"，后两项可省）')
+        process.exitCode = 2
+        return
+      }
+      const refresh = pieces[1] || ''
+      const deviceId = pieces[2] || ''
+      const payload = decodeJwtPayload(access)
+      const userId = String(payload.user_id || payload.userId || payload.sub || payload.uid || '').trim()
+      const expires = Number(payload.exp) > 0 ? Number(payload.exp) * 1000 : Date.now() + 3600_000
+      const existing = (await listAccounts(provider)).find((a) =>
+        String(a.access || '') === access || (userId && String(a.userId || '') === userId))
+      const record = await addAccount(provider, {
+        access,
+        ...(refresh ? { refresh } : {}),
+        expires,
+        ...(deviceId ? { deviceId } : {}),
+        ...(userId ? { userId } : {}),
+        ...(existing?.id ? { id: existing.id } : {}),
+        ...(name ? { name } : {}),
+      })
+      const total = (await listAccounts(provider)).length
+      console.log(`已添加/更新 ${provider} 账号 #${record.id}${name ? `（${name}）` : ''}，现在共 ${total} 个账号`)
+      return
+    } else if (provider === 'loomy') {
+      const access = String(value || '').replace(/^Bearer\s+/i, '').trim()
+      if (!access) {
+        console.error('Loomy 需要 session')
+        process.exitCode = 2
+        return
+      }
+      const existing = (await listAccounts('loomy')).find((a) => String(a.access || '') === access)
+      const record = await addAccount('loomy', {
+        access,
+        ...(existing?.id ? { id: existing.id } : {}),
+        ...(name ? { name } : {}),
+      })
+      const total = (await listAccounts('loomy')).length
+      console.log(`已添加/更新 loomy 账号 #${record.id}${name ? `（${name}）` : ''}，现在共 ${total} 个账号`)
+      return
+    } else if (provider === 'kukuai') {
+      const cookie = String(value || '').trim().replace(/^Cookie:\s*/i, '').replace(/\s*\r?\n\s*/g, ' ')
+      if (!/(?:^|;\s*)BDUSS=[^;\s]+/i.test(cookie)) {
+        console.error('库库 AI 需要完整 Cookie（至少包含 BDUSS）')
+        process.exitCode = 2
+        return
+      }
+      const existing = (await listAccounts('kukuai')).find((a) => String(a.cookie || '') === cookie)
+      const record = await addAccount('kukuai', {
+        cookie,
+        ...(existing?.id ? { id: existing.id } : {}),
+        ...(name ? { name } : {}),
+      })
+      const total = (await listAccounts('kukuai')).length
+      console.log(`已添加/更新 kukuai 账号 #${record.id}${name ? `（${name}）` : ''}，现在共 ${total} 个账号`)
+      return
+    } else if (provider === 'codebuddy-intl') {
+      const access = String(value || '').replace(/^Bearer\s+/i, '').trim()
+      if (!access) {
+        console.error('CodeBuddy International 需要 access_token')
+        process.exitCode = 2
+        return
+      }
+      const payload = decodeJwtPayload(access)
+      const userId = String(payload.user_id || payload.userId || payload.sub || payload.uid || '').trim()
+      const expires = Number(payload.exp) > 0 ? Number(payload.exp) * 1000 : 0
+      const existing = (await listAccounts('codebuddy-intl')).find((a) =>
+        String(a.access || '') === access || (userId && String(a.userId || '') === userId))
+      const record = await addAccount('codebuddy-intl', {
+        access,
+        ...(expires ? { expires } : {}),
+        ...(userId ? { userId } : {}),
+        ...(existing?.id ? { id: existing.id } : {}),
+        ...(name ? { name } : {}),
+      })
+      const total = (await listAccounts('codebuddy-intl')).length
+      console.log(`已添加/更新 codebuddy-intl 账号 #${record.id}${name ? `（${name}）` : ''}，现在共 ${total} 个账号`)
+      return
     } else if (provider === 'xiaohuanxiong' || provider === 'raccoon') {
       // 整条 Cookie 里有 = 就整条存，否则当成裸 token（两种都能用）
       entry = value.includes('=')
@@ -302,7 +511,7 @@ async function main() {
       } catch { /* 不是 JWT 也不拦着 */ }
       entry = { accessToken, ...(refreshToken ? { refreshToken } : {}), ...(userId ? { userId } : {}), ...(yid ? { yid } : {}) }
     } else {
-      console.error(`不认识的服务：${provider}（lingxi / dumate / astudio / trae / codearts / buddy / buddy-intl / xiaohuanxiong / teleagent / lobsterai）`)
+      console.error(`不认识的服务：${provider}（doubao / zcode / zcode-intl / buddy / buddy-intl / autoclaw / autoclaw-intl / loomy / kukuai / codebuddy-intl / lingxi / dumate / astudio / trae / codearts / xiaohuanxiong / teleagent / lobsterai）`)
       process.exitCode = 2
       return
     }
@@ -322,9 +531,9 @@ async function main() {
       process.exitCode = 2
       return
     }
-    if (provider === 'buddy-intl') {
-      const { editManual } = await import('../lib/checkin-secrets.js')
-      await editManual('buddy', (manual) => {
+    if (provider === 'buddy-intl' || provider === 'zcode-intl') {
+      const storeKey = provider === 'zcode-intl' ? 'zcode' : 'buddy'
+      await editManual(storeKey, (manual) => {
         const accounts = Array.isArray(manual.accounts) ? manual.accounts.filter(a => a && a.region !== 'intl') : []
         if (accounts.length) manual.accounts = accounts
         else delete manual.accounts
@@ -337,14 +546,14 @@ async function main() {
   }
 
   console.log(`用法：
-  dsh-checkin-all status              所有服务：登录状态 + 本周签到表
-  dsh-checkin-all checkin [服务]      立刻签到（--dry 只看不领）
-  dsh-checkin-all login [服务]        登录（minimax、epic 设备码 / codearts、buddy、buddy-intl、lobsterai 浏览器授权 / xiaohuanxiong、teleagent 弹窗口自登）
-  dsh-checkin-all set <服务> <值>     手动配置凭据（lingxi/dumate/astudio/trae/codearts/buddy/buddy-intl/xiaohuanxiong/teleagent/lobsterai）
+  dsh-checkin-all status [trio|服务]  登录状态 + 签到表（trio = WorkBuddy / 豆包 / ZCode）
+  dsh-checkin-all checkin [trio|服务] 立刻签到（--dry 只看不领；trio 只跑已配置的三家）
+  dsh-checkin-all login <服务>        登录（buddy / buddy-intl / zcode / zcode-intl 浏览器授权；其余见上游说明）
+  dsh-checkin-all set <服务> <值>     手动配置凭据（doubao / zcode / autoclaw / loomy / kukuai / buddy 等）
   dsh-checkin-all unset <服务>        删除某个服务的手动凭据
-  dsh-checkin-all time 08:30          改自动签到时间
-  dsh-checkin-all on | off            开 / 关自动签到
-  dsh-checkin-all cron                给系统 crontab 用的静默签到
+  dsh-checkin-all cron trio           给系统计划任务用：只跑已配置的三家
+  dsh-checkin-all time 08:30          改 DSH 插件调度器的时间（不控制系统 crontab / 任务计划）
+  dsh-checkin-all on | off            开 / 关 cron 的全局总开关
 
 服务名：${metas.map(m => `${m.id}（${m.name}）`).join(' / ')}`)
 }
@@ -367,7 +576,19 @@ main().catch((error) => {
     console.error('Trae 没登录：打开 Trae App 登录一次（要在装了 Trae 的电脑上签）')
   }
   if (error.code === 'DOUBAO_NOT_CONFIGURED') {
-    console.error('豆包没配置：在面板里添加 Cookie（手动粘贴或从浏览器读）')
+    console.error('豆包没配置：运行 dsh-checkin-all set doubao "<完整 Cookie>"')
+  }
+  if (error.code === 'ZCODE_NOT_CONFIGURED') {
+    console.error('ZCode 没配置：运行 dsh-checkin-all login zcode（国际版 login zcode intl），或 set zcode "<jwt>"')
+  }
+  if (error.code === 'ZCODE_AUTH') {
+    console.error('ZCode 登录失效：重新运行 dsh-checkin-all login zcode 或 login zcode intl')
+  }
+  if (error.code === 'ZCODE_LOGIN_INIT' || error.code === 'ZCODE_LOGIN_POLL' || error.code === 'ZCODE_LOGIN_FAILED') {
+    console.error('ZCode 登录未完成：重新运行 login zcode（国际版 login zcode intl）')
+  }
+  if (error.code === 'ZCODE_LOGIN_TIMEOUT') {
+    console.error('ZCode 登录超时：重新运行 login zcode（国际版 login zcode intl）')
   }
   if (error.code === 'CODEARTS_NOT_CONFIGURED') {
     console.error('CodeArts 没配置：跑一次 dsh-checkin-all login codearts，或点面板上的「登录」按钮')

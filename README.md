@@ -1,966 +1,289 @@
-# dsh-checkin-all
-
-[![npm](https://img.shields.io/npm/v/dsh-checkin-all?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/dsh-checkin-all)
-[![npm downloads](https://img.shields.io/npm/dm/dsh-checkin-all?style=flat-square&color=blue)](https://www.npmjs.com/package/dsh-checkin-all)
-[![license](https://img.shields.io/npm/l/dsh-checkin-all?style=flat-square&color=green)](./LICENSE)
-[![node](https://img.shields.io/node/v/dsh-checkin-all?style=flat-square&logo=node.js)](https://nodejs.org)
-[![dsh](https://img.shields.io/badge/dsh-%E2%89%A50.2.0-4B32C3?style=flat-square)](https://github.com/deepseek-ai/dsh)
-[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen?style=flat-square)](./test)
-[![services](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E6%9C%8D%E5%8A%A1-15-2f6bff?style=flat-square)](#支持的服务)
-
-**签到 / 自动签到 / 每日签到 / 打卡 / 领积分 / 多账号 / DIY 自定义签到 / Epic 免费游戏 / 每周喜加一 / DeepSeek Harness 插件**
-
-每天自动给 **MiniMax Code**、**WPS 灵犀**、**百度 DuMate（搭子）**、**AStudio（星火）**、**Qoder**、**Trae**、**豆包**、**华为 CodeArts**、**腾讯 WorkBuddy**（国内版 / 国际版）、**商汤小浣熊**、**天翼 AI（TeleAgent）**、**OfficeAce（华为云）**、**有道 LobsterAI** 签到领积分；顺带盯着 **Epic 每周免费游戏**——本周送哪几款、你领了没，到点提醒，多账号各领各的。
-
-**没在列表里的服务，可以自己 DIY 签到**——面板点「＋ 添加签到服务」，让 DSH 的 AI 帮你查接口，或直接贴一份 JSON，导入就变成新卡片。
-
-**每个服务都支持多账号**：同一个服务配多个号（本机 App 登着的那个 + 你添加的），逐个签、**逐个记账**，一个失败不影响其他，也只重试失败的那个。多个入口同时签（定时器、面板、AI、终端命令）也不会互相覆盖。
-
-装进 [DeepSeek Harness](https://github.com/deepseek-ai/dsh)（dsh）之后，它会用本机 App 已经存好的登录凭据，每天到点调一次官方签到接口，签完记账，面板挂在对话页右侧栏。
-
-> 你不用记着签，也不用把账号密码交给任何东西——凭据本来就是 App 自己存的（MiniMax Code 在 `~/.minimax/auth/`，灵犀和搭子在各自的 Cookies 里）。
-
-> **为什么要自动签**：灵犀的连续签到断一天就归零（回退到第 1 天）。手动记着签太容易忘，这个插件就是替你记住的那一下。
-
-## 四个重点能力
-
-### 1. 内置 15 个服务，开箱即用
-
-各服务的登录方式见下方「支持的服务」。Windows 和 Linux 上使用 [Qoder](#qoder) 需要个人访问令牌（PAT）。
-
-面板上每个服务都配了官方图标（打包在 `web/icons/` 里，离线可用），卡片和详情页标题左边一眼能认出来；自定义服务没有图标时用品牌色首字母徽章兜底。
-
-### 2. 没有的服务？自己 DIY 一个
-
-内置之外还有一堆能签到的站点。面板底部有 **「＋ 添加签到服务」**，两条路：
-
-**让 DSH 的 AI 帮你做**（推荐）
-
-```
-点「＋ 添加签到服务」→ 复制提示词 → 粘到 DSH 对话
-→ 告诉 AI 是哪个 App / 网站、本机哪里登录着
-→ AI 帮你查接口，给一段 JSON
-→ 回来「粘贴定义」贴进去 → 立刻多一张卡片
-```
-
-**自己写定义**（知道接口长什么样的话）
-
-一份 JSON 描述接口就行，不用改代码：
-
-```json
-{
-  "id": "kuaKe",
-  "name": "夸克网盘",
-  "short": "夸克",
-  "color": "#0ea5e9",
-  "unit": "积分",
-  "checkin": { "method": "POST", "url": "https://example.com/api/checkin",
-               "headers": { "cookie": "{{cookie}}" } },
-  "status":  { "url": "https://example.com/api/status",
-               "claimedPath": "data.checked_in_today",
-               "pointsPath": "data.today_points" },
-  "successPath": "code",
-  "successValue": 0
-}
-```
-
-导入后它和内置服务**完全一样**：参与自动签到、有卡片、能记账、支持多账号。
-
-> 限制：只覆盖「一个 HTTP 请求 + 一个状态查询」这种形态。需要签名（如华为云 HMAC）或多步流程的服务，还是得写代码。
-
-### 3. 每个服务支持多账号
-
-同一个服务可以配多个账号，签到时会逐个签、分别汇报。
-
-```
-面板「账号」卡片 → 填凭据 → 添加账号（可加备注名区分主号 / 小号）
-```
-
-命令行也行：
-
-```bash
-node bin/dsh-checkin-all.js set lingxi "<sid>" --name 主号
-node bin/dsh-checkin-all.js set lingxi "<sid>" --name 小号
-```
-
-汇总规则：任一账号签上就算成功，积分累加，连续天数取最大值；单个账号失败不影响其他账号，消息里会点名是哪个失败。
-**每个账号的结果单独记**：有账号没签上，定时器会在退避后再签一次（只要还有账号没签上就不算「今天签完了」）。
-
-**本机 App 登录的账号和面板添加的账号可以一起签。** 例如在 macOS 上，面板添加第二个 Qoder 账号后，本机 Qoder App 登录的账号仍会参与签到。
-
-支持多账号的：灵犀、DuMate、AStudio、Qoder、Trae、豆包、CodeArts、WorkBuddy（国内版 / 国际版）、小浣熊、TeleAgent、OfficeAce、LobsterAI，以及**所有 DIY 的自定义服务**。
-（MiniMax 例外：凭据是 App 的 OAuth 文件且 refresh token 一次性，不适合多账号。）
-
-### 4. Epic 每周免费游戏：到点提醒，多账号各领各的
-
-Epic 每周四（北京时间周五 0:00 前后）换一批免费游戏，忘了领就没了。插件每天到点看一眼：
-
-- **本周送什么**：当前免费、下一轮预告、假日神秘游戏（揭晓前保密，只写「假日神秘游戏 第 N 款」）
-- **你领了没**：登录 Epic 就自动查游戏库（领完切回面板还会自动重查），不登录也能点「我领好了」手动记一笔
-- **多账号、多地区**：国区号、美区号可以同时登录，各按各的地区判断能不能领（锁区的游戏标「可能领不了」，不算待领取、不提醒）
-- **用这个号领**：每个待领取的号都有「用这个号领 ↗」，在插件给它开的专用 Chrome 窗口里打开游戏页，点「获取」→「下订单」即可；国区号、美区号互不串号
-- **最近几周**：面板里留一份每周送了啥、领没领的记录
-
-## 支持的服务
-
-| 服务 | 凭据来源 | 签到单位 | 多账号 | 「今天」按哪算 |
-| --- | --- | --- | :---: | --- |
-| MiniMax Code | `~/.minimax/auth/`（OAuth） | 分 | — | **北京时间** |
-| WPS 灵犀 | 灵犀自己的 Cookies（`wps_sid`） | 智点 | ✅ | **北京时间** |
-| 百度 DuMate | `qianfan-desktop-app/auth.json`（加密 cookie） | 积分 | ✅ | **北京时间** |
-| AStudio | `~/.acode/acode/userdata/astron-session.json` | 积分 | ✅ | **北京时间** |
-| [Qoder](#qoder) | 面板或环境变量提供 PAT，macOS 也支持本机 App 登录 | 积分 | ✅ | **北京时间 10:00 起** |
-| Trae | 本机 Trae App / Trae CLI 登录（自动读），也可面板加令牌 | 积分 | ✅ | **北京时间** |
-| 豆包 | 登录 Cookie（面板「配置 Cookie」，或从本机豆包/浏览器读） | 额度 | ✅ | **北京时间** |
-| 华为 CodeArts | 浏览器登录（自动续期；也可手填 AK/SK） | 积分 | ✅ | **北京时间** |
-| 腾讯 WorkBuddy | 浏览器登录（点一下授权，打开国内版授权页；也可手贴 token） | 积分 | ✅ | **北京时间** |
-| 腾讯 WorkBuddy 国际版 | 浏览器登录（点一下授权，打开国际版 `workbuddy.ai` 授权页；也可手贴 token） | 积分 | ✅ | **北京时间** |
-| 商汤小浣熊 | 点「登录」弹一个独立浏览器窗口，自己登录即自动取 token（也可手贴 Cookie） | 积分 | ✅ | **北京时间** |
-| 天翼 AI（TeleAgent） | 点「登录」弹一个独立浏览器窗口，自己登录即自动取 token（也可手贴 operationToken） | 积分 | ✅ | **北京时间** |
-| OfficeAce（华为云，实验） | 点「登录」用华为云账号在浏览器里登录（每登一次加一个账号） | 积分 | ✅ | **北京时间** |
-| 有道 LobsterAI | 自动读本机 LobsterAI 桌面端登录（只读），也可点「登录」在浏览器里授权，或手贴令牌 | 积分 | ✅ | **北京时间** |
-| Epic 免费游戏 | 可选：设备码登录 Epic（一次长期有效），自动查游戏库；不登录就手动标记 | 款 | ✅ | **北京时间** |
-| **自定义服务** | 面板「添加签到服务」，AI 生成或自己贴 JSON | 自定义 | ✅ | **北京时间** |
-
-**全部服务一律按北京时间算「今天」和签到窗口，不跟随本机时区。**
-
-（早期版本里 MiniMax 跟本机时区，结果美西晚上 8 点之后本机还是 4 号、北京已经是 5 号，
-两条口径对不上，会出现重复签和连续天数错乱。现在统一成北京时间，本机在哪都一样。）
-
-## 它做什么
-
-- **每个服务每天到点自动签到**：默认 09:00，可给每个服务单独设时间
-- **多账号**：同一个服务能配多个账号，逐个签、分别汇报，一个失败不影响其他
-- **自定义服务**：面板「＋ 添加签到服务」，让 AI 查接口或自己贴 JSON，导入即成卡片
-- **紧凑卡片**：每张卡两行——彩色服务名 + 连续天数 / 登录状态 + 今日签到
-- **折叠**：未登录、无任务、还没到轮次的自动收起来，点一下展开
-- **拖动排序**：拖卡片换位置，顺序记在本机
-- **补签**：电脑睡过了、DSH 半夜才启动，醒来照样补上（可关）
-- **不重复签**：今天已经签过（哪怕你是在 App 里点的）就不动
-- **失败退避**：连续失败会拉长重试间隔（1/2/4/8/16/32 分钟），失败 6 次当天停手，不会白刷接口
-- **自动续期**：access token 快过期时用 refresh token 换新的并**写回 App 的位置**，App 那边不受影响
-- **记账**：每个服务分开记连续天数、累计积分、最近 14 天每天的结果
-- **对话里能用**：说「帮我签到」「MiniMax 积分还有多少」「以后每天 8 点签」就行
-- **登录兜底**：凭据失效时给一个设备码或浏览器授权（CodeArts / WorkBuddy），点一下就好
-- **Epic 每周免费游戏（半自动）**：每天到点看本周免费的是哪几款、你领了没；有新的没领会提醒一次。
-  点「去领取 ↗」直接打开 Epic 的 0 元下单页（在你自己的浏览器里，那边的登录一直保留），下单就入库。
-  - **登录了 Epic**（卡片上「登录」→ 设备码，和电视、主机上登录一样）：一次登录长期有效，每天自动查游戏库，
-    领完从浏览器切回来会自动再查一次，不用手动标记。支持多个账号。
-  - **不登录**：领完点「我领好了」记一笔。
-  - **多账号各领各的**：每个待领取的号都有「用这个号领 ↗」，在它自己的专用 Chrome 窗口里打开游戏页；
-    窗口里还没登录这个号（第一次用或登录态过期了）会先开国区/对应地区的 Epic 登录页，登完跳回游戏页。
-  - **假日神秘游戏**：活动期间卡片上有「🎁 假日神秘游戏」标记，揭晓前写「假日神秘游戏 第 N 款」，揭晓后照常提醒领取。
-  - **最近几周**：面板里留一份每周送了啥、领没领的记录（按号写）。
-  - 插件不替你下单——Epic 结账有风控和验证码，全自动既不稳也容易违反用户协议。
-  - 说明：查游戏库借用的是 Epic 官方客户端公开流传的 client id（和开源启动器 Legendary / Heroic 一样），
-    严格说不是 Epic 给第三方开放的用法。插件只保存 Epic 发的设备凭据（`secrets.json`，0600），不碰密码；
-    改密码或在 Epic 账号设置里撤销后需要重新登录。
-  地区：登录了就按 Epic 账号注册的国家（几个不同地区的账号可以同时登录，各按各的地区判断能不能领、领没领），没登录默认国区，环境变量 `DSH_CHECKIN_ALL_EPIC_COUNTRY=US` 之类可强制所有账号按某个地区算。几个号的时候每款游戏下面按号列一行（已入库 / 待领取 / 领不了），待领取的号有「用这个号领 ↗」：「去领取」用的是你平时浏览器里登录的那个 Epic 号，别的号各有一个插件专用的 Chrome 窗口（profile 在 `~/.dsh/dsh-checkin-all/epic-browser/<accountId>/`，只有自己能读，里面是这个号的 Epic 网页登录；号删掉后一起删），点按钮就在那个窗口里打开这款游戏的商店页（窗口里还没登录这个号——第一次用或登录态过期了——就先开 Epic 登录页，登完跳回游戏页；登录页照抄商店自己的参数带 `lang=zh-CN` 和 `/zh-CN/` 回跳地址，国区号登完落回国区商店，不会被带到外区登录页；不在专用窗口里直接开结账页——那边没完整商店登录态时 Epic 会回 400），点「获取」→「下订单」即可。「再加一个账号」时用来确认设备码的干净窗口就是它。本机没有 Chrome / Edge（比如 DSH 跑在服务器上）时退回为复制链接。提醒和「最近几周」也按号写。锁区的游戏（你的地区商店里没有的）也会列出来，标「可能领不了」，不算待领取、不提醒。Epic 假日神秘游戏期间卡片上有「🎁 假日神秘游戏」标记，揭晓前的写「假日神秘游戏 第 N 款」
-
-## 安装
-
-```bash
-# 从 npm（推荐）
-dsh plugin --profile desktop add dsh-checkin-all
-
-# 或者从仓库
-git clone https://github.com/AIcivilization/dsh-checkin-all.git
-dsh plugin --profile desktop add /path/to/dsh-checkin-all
-```
-
-完全退出 DSH（macOS 按 Cmd+Q，不是关窗口）再重新打开。
-
-装好后打开对话页右侧栏，引导页里点「自动签到」；或者「设置 → 自动签到」。
-
-## 命令行
-
-不开 DSH 也能用：
-
-```bash
-node bin/dsh-checkin-all.js status          # 每个服务：登录状态 + 本周签到表 + 连续天数
-node bin/dsh-checkin-all.js checkin         # 全部签到（--dry 只看不领）
-node bin/dsh-checkin-all.js checkin lingxi  # 只签灵犀（或 minimax / dumate / astudio / qoder / trae / doubao）
-node bin/dsh-checkin-all.js login           # 设备码登录 MiniMax Code
-node bin/dsh-checkin-all.js time 08:30      # 改自动签到时间
-node bin/dsh-checkin-all.js on | off        # 开 / 关自动签到
-```
-
-### 手动配置凭据（VPS 等没有 App 的机器）
-
-灵犀、搭子、AStudio、Trae 默认读本机 App 的登录文件；在 VPS 上或没有装对应 App 时，
-可以手动配置凭据（存 `~/.dsh/dsh-checkin-all/secrets.json`，0600）：
-
-```bash
-node bin/dsh-checkin-all.js set lingxi  "<wps_sid>"
-node bin/dsh-checkin-all.js set dumate  "<完整 Cookie 串，含 bce-user-info>"
-node bin/dsh-checkin-all.js set astudio "<accountId>,<token>,<ssoSessionId>"
-node bin/dsh-checkin-all.js set trae    "<Cloud-IDE-JWT token>"
-node bin/dsh-checkin-all.js set codearts "<access_key_id>,<secret_access_key>,<security_token>"
-
-node bin/dsh-checkin-all.js unset lingxi   # 删除某个服务的手动凭据，回退到 App 文件
-```
-
-手动配置优先于 App 文件；删掉手动凭据后自动回退读 App。
-
-也可以在面板里操作：打开对话页右侧栏「自动签到」，切到对应服务卡，点「配置凭据」，粘贴值保存即可（清除后回退 App 文件）。
-
-### 不依赖 DSH 常驻：挂到系统 crontab
-
-```cron
-5 10 * * * /usr/local/bin/node /path/to/dsh-checkin-all/bin/dsh-checkin-all.js cron >> ~/.dsh/dsh-checkin-all/cron.log 2>&1
-```
-
-`cron` 每次执行一轮就退出。示例按机器使用北京时间编写，请替换成实际路径，并按机器时区换算执行时间。
-如果每天只跑一次且要签 Qoder，建议安排在**北京时间 10:05**。Windows 任务计划程序也适用。
-
-## 在对话里
-
-| 你说 | 会发生什么 |
-| --- | --- |
-| 帮我签到 / 领一下积分 | 调 `minimax_checkin`，三个服务都签（也可只签一个） |
-| 灵犀连续多少天了 / 签到情况 | 调 `minimax_checkin_status`，给每个服务的一周表、连续天数 |
-| 以后每天 8 点自动签 | 调 `minimax_checkin_config`，改时间（可只改一个服务） |
-| MiniMax 登录失效了 | 调 `minimax_login`，给设备码和网址 |
-
-命令：`/checkin 状态｜签到 [服务]｜时间 09:00｜开启｜关闭｜登录`（`/minimax` 是别名）
-
-服务名：`minimax`（MiniMax Code）/ `lingxi`（WPS 灵犀）/ `dumate`（百度 DuMate）/ `astudio`（AStudio）/ `qoder`（Qoder）/ `trae`（Trae）/ `doubao`（豆包）/ `codearts`（华为 CodeArts）/ `buddy`（腾讯 WorkBuddy）/ `buddy-intl`（腾讯 WorkBuddy 国际版）/ `xiaohuanxiong`（商汤小浣熊）/ `teleagent`（天翼 AI）
-
-## 加新的签到服务（不写代码）
-
-内置 15 个服务，但外面还有一堆能签到的站点。面板底部有个 **「＋ 添加签到服务」**，
-点开有两条路：
-
-### 方式一：让 DSH 的 AI 帮你做（推荐）
-
-1. 点「添加签到服务」→ 复制那段提示词
-2. 粘到 DSH 对话里，告诉 AI 是哪个 App / 网站、本机哪里登录着
-3. AI 帮你查接口，最后给一段 JSON
-4. 回来切到「粘贴定义」，把 JSON 整段贴进去 → 导入
-
-导入后**立刻变成一张新卡片**，和内置服务一样参与自动签到。
-
-### 方式二：自己写定义
-
-如果你已经知道接口长什么样，直接粘这份 JSON：
-
-```json
-{
-  "id": "kuaKe",
-  "name": "夸克网盘",
-  "short": "夸克",
-  "color": "#0ea5e9",
-  "unit": "积分",
-  "checkin": {
-    "method": "POST",
-    "url": "https://example.com/api/checkin",
-    "headers": { "referer": "https://example.com/", "cookie": "{{cookie}}" },
-    "body": { "type": "daily" }
-  },
-  "status": {
-    "method": "GET",
-    "url": "https://example.com/api/status",
-    "claimedPath": "data.checked_in_today",
-    "pointsPath": "data.today_points"
-  },
-  "successPath": "code",
-  "successValue": 0,
-  "alreadyPath": "data.already",
-  "messagePath": "message"
-}
-```
-
-字段说明：
-
-| 字段 | 说明 |
-|---|---|
-| `id` | 唯一标识，字母开头，字母数字下划线连字符，2~32 位，不能和内置重名 |
-| `short` / `color` / `unit` | 卡片上的名字、品牌色、积分单位 |
-| `checkin` | 签到请求：method / url / headers / body |
-| `status` | 状态查询（可选）：怎么看出今天签没签、得了多少 |
-| `claimedPath` | 从响应里取「今天签没签」的路径，如 `data.checked_in_today` |
-| `pointsPath` | 从响应里取「今天得了多少」 |
-| `successPath` / `successValue` | 成功的判据，如 `code` 等于 `0` |
-| `alreadyPath` | 这个字段为 true 表示今天已签（跳过重复请求） |
-
-**路径写法**：点号分隔，数组下标用 `[0]`，例如 `data.list[0].status`。
-
-**凭据**：在卡片详情的「账号」里填，字段名随便叫（`cookie` / `token` / `key`），
-然后在 `url` / `headers` / `body` 里用 `{{字段名}}` 引用。这样一份定义能配多个账号。
-
-定义存在 `~/.dsh/dsh-checkin-all/custom-services.json`（0600），可以随时删。
-
-## 多账号
-
-**每个服务都能配多个账号**，签到时会逐个签，结果分别汇报。
-
-面板里：切到对应服务 → 「账号」卡片 → 填凭据 → 点「添加账号」。想区分就在「备注名」里写「主号 / 小号」。
-已配的账号列在上面，每个后面有「删除」。
-
-命令行：
-
-```bash
-# 加账号（同一个服务可以加多次）
-node bin/dsh-checkin-all.js set lingxi "<wps_sid>" --name 主号
-node bin/dsh-checkin-all.js set lingxi "<另一个 wps_sid>" --name 小号
-```
-
-存储结构（`~/.dsh/dsh-checkin-all/secrets.json`，0600）：
-
-```json
-{ "checkin": { "manual": {
-  "lingxi": { "accounts": [
-    { "id": "1", "name": "主号", "wps_sid": "..." },
-    { "id": "2", "name": "小号", "wps_sid": "..." }
-  ] }
-} } }
-```
-
-**老的单个凭据会自动迁移**：升级后第一次读取会把扁平结构当成 1 个账号，不会丢数据。
-
-汇总规则：任一账号签上就算 `claimed`，积分累加，连续天数取最大的那个；
-部分账号失败不影响其他账号，消息里会点名是哪个失败了。
-
-### 多账号、多入口同时签：互不冲突
-
-- **逐账号记账**：`state.json` 里每个服务多一份 `accounts`（每个账号最近一次的结果，key 稳定、改备注名不变）。
-  面板详情里两个以上账号时每个账号一行。有账号没签上（不是「没这玩法 / 要重新登录」），
-  定时器按失败退避后再签，直到都签上或当天放弃；已经签上的账号再签只会得到「今天已签」，不会重复领。
-- **本机 App 的登录 + 添加的账号一起签**：灵犀、DuMate、AStudio、Qoder（仅 macOS）、Trae 都会把本机 App 登着的账号也签上，
-  同一个账号（同一个 sid / accountId / 用户 id）自动去重。
-- **同一个服务同一时刻只跑一次**：定时器、面板按钮、AI 工具同时要签，后来的直接等前一次的结果；
-  终端里的 `dsh-checkin-all` 命令也在签，就等它签完（锁文件 `~/.dsh/dsh-checkin-all/locks/`）。
-  一次性的续期令牌（MiniMax、OfficeAce）不会被并发用两次。
-- **不同服务并行**：默认最多同时签 4 个服务（`DSH_CHECKIN_ALL_CONCURRENCY` 可调）；
-  同一个服务的多个账号逐个签，避免同一个 IP 短时间并发打同一家接口触发风控。
-- **凭据 / 记账 / 设置文件读改写整段加锁**（进程内排队 + 跨进程锁文件）：续期写回、面板加账号、
-  几个服务同时记账都不会互相覆盖。`secrets.json` 万一被改坏，会拒绝写入而不是当成空的把账号全清掉。
-
-支持多账号的：灵犀、DuMate、AStudio、Qoder、Trae、豆包、CodeArts、WorkBuddy、WorkBuddy 国际版、小浣熊、TeleAgent、OfficeAce、LobsterAI。
-**MiniMax 例外**——它的凭据是 App 里的 OAuth 文件（`~/.minimax/auth/`），
-天然只有一份，且 refresh token 一次性，不适合手动塞多份 token。
-
-## 配置
-
-面板里改，或者 profile 的 `cordis.patch.yml` 里给 `id: dsh-checkin-all` 加 `config`：
-
-```yaml
-- id: dsh-checkin-all
-  config:
-    enabled: true      # 是否自动签到
-    time: '09:00'      # 每天几点签（北京时间）
-    catchUp: true      # 过了时间才开机是否补签
-    notify: true       # 签完是否提示
-```
-
-面板里可以给每个服务单独设开关和时间（存在 `config.json` 的 `providers` 字段里）。
-
-插件自己的数据（设置、签到历史）在 `~/.dsh/dsh-checkin-all/`：
-
-- `config.json` — 设置（全局 + 每个服务的 `providers` 覆盖）
-- `state.json` — 按服务分开记：最近一次结果、连续天数、累计积分、每天一条记录（保留 400 天）
-  ```
-  { "version": 2, "providers": { "minimax": {...}, "lingxi": {...} } }
-  ```
-  老版本的单服务 `state.json` 会自动迁移成 `providers.minimax`，历史不丢。
-
-## 接口与凭据
-
-### MiniMax Code
-
-MiniMax Code 桌面端自己用的就是这两个接口，插件原样调用（`lib/signin.js`）：
-
-```
-GET  https://agent.minimax.io/minimax-cloud/api/v1/signin/status?timezone_id=<IANA>
-POST https://agent.minimax.io/minimax-cloud/api/v1/signin/claim?timezone_id=<IANA>
-Authorization: Bearer <access token>
-x-timestamp: <unix 秒>
-x-signature: md5("<unix 秒>" + <盐> + "<请求体原文>")     # GET 的请求体是空串
-```
-
-`agent.minimax.io` / `agent.minimax.cn` 按 region 分（`en` / `cn`）。**必须带 `timezone_id`**，
-不带会报 `invalid timezone_id`——这是「按谁的一天算」的关键。
-
-两条 2026-11-26 实测到的坑（都已在 `lib/signin.js` 里处理）：
-
-1. **签名头是硬的**。不带 `x-timestamp` / `x-signature`，网关先查签名再查登录，任何请求直接
-   `HTTP 400 {"error":"invalid signature"}`——这时 token 根本没被看一眼。盐是客户端明文里的常量
-   （网页 bundle `mavis-chat` 的 axios 拦截器），换服端改版可能要跟着换。
-2. **`agent.minimax.io` 是个区域路由器**。它对所有 `minimax-cloud` 请求回 `307` 跳到
-   `agent.minimaxi.com`，而按 fetch 规范，跨源重定向会把 `Authorization` 丢掉——用 `fetch` 默认跟随时，
-   真正落到服务上的是「没带 token 的请求」，只回一个空体 401，看着像 token 错，其实是 token 半路没了。
-   所以这里自己用 `redirect: 'manual'` 跟跳转、每一跳都带着 token 重发，才能看到服务真正的原因。
-
-未验证：盐与签名算法来自客户端 bundle 明文，服务端改版就要跟着换（`test/signin-sign.test.js` 会先红）。
-
-**2026-12-17 起：网关按 User-Agent 判「真客户端」**。非浏览器 UA（旧版发的 `MiniMaxCode`）调
-`claim` 仍会返回 HTTP 200，但那是**合成响应**——`claim_id` 约等于当前毫秒时间戳、`expire_at_ms`
-是 `now + 30 天`，积分不会进账本，面板却记成「签到成功」。现在 `lib/signin.js` 发官方桌面端的浏览器
-UA，并且 `lib/providers/minimax.js` 领完会读服务端账本（`GET /minimax-cloud/api/v1/credit/details`，
-`credit_type=2` 的当天入账）复核：账本没多出这一笔就不算签到成功，返回 `failed` 让调度稍后重试；
-面板显示已领但账本没有时也会用新 UA 再尝试补领。账本读不到时退回信接口结果并标明「未能复核」。
-`fetchCredits` 显式带 `page_size=100` 并翻页——默认每页只给 20 条，账本攒多了累计值会少算。
-
-**401 已经定论（2026-11-26 真签成功）**：签到服务只认**国内站**（`account.minimax.cn` 设备码登录，
-`prod/cn` 命名空间）签出来的 token；海外 `prod/en` 那份在 `agent.minimax.io` / `agent.minimax.cn` /
-`agent.minimaxi.com` 上都是 `invalid access token`，token 本身没坏（能正常刷新）。
-要留意 `activeNamespace()` 是按「凭据 mtime 最新」挑的：桌面端刷新 en 之后，插件会切回 en 并重新 401，
-所以 MiniMax 签到依赖 cn 那份凭据保持最新。详见 `docs/minimax-signin-400-2026-11-26.md`。
-
-凭据（`lib/credentials.js`）：
-
-```
-~/.minimax/auth/<buildEnv>/<region>/mcode-public/auth.json        # { schemaVersion, records: { "<service>\0<account>": {...} } }
-~/.minimax/auth/<buildEnv>/<region>/mcode-public/auth-state.json  # generation / expiresAtMs 必须和凭据对得上
-```
-
-- `service` = `com.minimax.mcode.oauth.<buildEnv>.<region>`
-- `account` = `base64url(sha256("<authHome>\0mcode-public"))`
-- 文件 `0600`、目录 `0700`（App 会检查，太宽直接拒绝读）
-- 写回在 `auth.lock` 的锁里做，和 App 自己的 `proper-lockfile` 兼容
-- refresh token 是一次性的：换一次旧的就作废，所以必须写回
-
-### WPS 灵犀
-
-```
-GET  https://lingxi.wps.cn/api/public/v1/tasks                       # 任务列表
-POST https://lingxi.wps.cn/api/public/v1/tasks/daily_check_in/claim  # 签到
-Cookie: wps_sid=<...>
-```
-
-签到数据在 `tasks[].task_key === "daily_check_in"` 那条里：
-
-```
-extra.check_in_days      七天签到表 [{day, date, reward, status}]
-extra.consecutive_days   连续签到天数（断一天就回 1）
-extra.today_day          今天是第几天
-data.total_claimed_credits  账户累计智点
-status: claimed / available / locked
-```
-
-凭据（`lib/providers/lingxi.js`）：读灵犀自己的 `Cookies`（SQLite，用 `node:sqlite` 只读打开），
-取 `wps_sid`。位置：`~/Library/Application Support/WPS 灵犀/Cookies`。
-
-**日期按北京时间算**——服务器返回的 `date` 是北京日期。本机在美西时，晚上 8 点之后就已经是北京的第二天，
-所以灵犀的签到窗口和 MiniMax 完全不同，代码里两个 provider 分开判断。
-
-### 百度 DuMate（搭子）
-
-```
-GET  https://console.bce.baidu.com/api/dumate/points/loginBonusInfo   签到状态
-POST https://console.bce.baidu.com/api/dumate/points/loginBonus       领今天的分
-GET  https://console.bce.baidu.com/api/dumate/points/quota_overview   积分总览
-Cookie: <解密出来的 cookie>; csrftoken: <bce-user-info 的值>
-```
-
-`loginBonusInfo` 返回：
-
-```json
-{"totalTimes":2,"totalPoints":1000,"hasIssued":true,"signInDays":["2026-11-01","2026-11-02"]}
-```
-
-**坑：必须带 `csrftoken` 头**（值来自 `bce-user-info` cookie，去掉引号）。
-少了它服务端一律回 `{"success":false,"message":{"global":"登录凭证已过期，请重新登录"}}`——
-这句话是误导的，cookie 其实好好的。注意不是 `X-Bce-Csrf-Token`，就叫 `csrftoken`。
-
-**双端签到**：服务端按 `x-dumate-client-type` 区分网页端 / 客户端，两端每天**各能领一次**
-（网页端 200 + 客户端 300 = 500）。`loginBonusInfo` 的 `hasIssued` 是「当前这一端」领没领，
-`signInDays` / `totalPoints` 是账户共享的（双端都签的日子在 `signInDays` 里出现两次）。
-插件两端各查一次、各领一次；客户端那端额外带 `dumate-version`，
-`X-Dumate-Device-Id` / `X-Dumate-Channel` 读本机 App 数据目录，读不到就不带（不影响签到）。
-
-凭据（`lib/providers/dumate.js`）：DuMate 把 cookie 加密存在
-`~/Library/Application Support/qianfan-desktop-app/auth.json` 的 `cookies` 字段：
-
-```
-base64( iv(12) || authTag(16) || ciphertext )   AES-256-GCM
-密钥：同目录 .cookie-key 的 32 字节
-```
-
-插件用 `node:crypto` 解密（不需要额外的原生模块）。
-
-### AStudio（星火）
-
-AStudio 的「签到」= **每日登录积分**：每天首次连上时自动到账，桌面端用「每日积分」弹窗提示。
-插件复刻同一套调用（`lib/providers/astudio.js`）：
-
-```
-GET  points/balance                积分余额（通用 + 星火）
-GET  points/summary                积分摘要
-GET  membership/me                 当前套餐
-GET  membership/plan-config        每日登录积分配置（按套餐给 dailyLoginPoints）
-GET  client-popups/pending         待展示/待领取弹窗（每日积分在这里）
-POST client-popups/complete        领取（body: { popupId, instanceKey }）
-```
-
-- 上游：`https://agent.xfyun.cn/xingchen-studio/`
-- 认证：`Cookie` + 身份头 `clientType` / `studioVersion`
-  - `clientType` 按平台自动上报：Windows `21`、macOS/Linux `22`
-  - `studioVersion` 默认 `3.5.5`，可用环境变量 `ASTUDIO_VERSION` 覆盖
-- 「今天」按**北京时间**算
-
-凭据（`lib/providers/astudio.js`）读 AStudio 的登录态文件 `astron-session.json`：
-
-```
-# macOS / Linux
-~/.acode/acode/userdata/astron-session.json
-# Windows
-%USERPROFILE%\.acode\acode\userdata\astron-session.json
-# { accountId, uid, token, ssoSessionId, mobile, ... }
-```
-
-凭据目录可用 `ASTUDIO_DATA_DIR` 环境变量覆盖（VPS 部署时指到同步目录）。
-
-拼出的 Cookie（和桌面端 `buildAstronCookieHeader` 一致）：
-
-```
-ssoSessionId=<ssoSessionId>; sso_sessionid=<ssoSessionId>; account_id=<accountId>; token=<token>
-```
-
-### Qoder
-
-[Qoder 签到](lib/providers/qoder.js)领取用量面板的每日赠送积分（`CLAIM_BENEFIT`）。**每天北京时间 10:00 开始新一轮。** 全局或单独设置的自动签到时间早于 10:00 时，DSH 会等到 10:00 再签。设置在 10:00 之后的时间保持不变。
-
-- 10:00 前手动签到、运行 CLI 或系统计划任务，会显示「未到轮次」（`not_yet`）。插件不发领取请求，不记为今天已签。开启自动签到的 DSH 会在到点后检查。
-- 10:00 后如果列表里仍只有上一轮活动，DSH 会稍后重试。已签的账号不会挡住其他账号重试。旧版误记在今天 10:00 前的成功记录有明确时间戳时，也不会挡住新一轮。
-- 单独运行的命令不会常驻等待。只用系统计划任务时，请安排在北京时间 10:00 之后运行。
-
-#### 配置账号
-
-**Windows 和 Linux 需要个人访问令牌（PAT）。** 插件在这两个系统上无法直接使用桌面 App 登录。macOS 支持读取本机 Qoder App 登录（国内版优先），也可以添加其他账号的 PAT。
-
-1. 登录 Qoder 网页版，在[国内版](https://qoder.cn/account/integrations)或[海外版](https://qoder.com/account/integrations)的集成页面创建 PAT。
-2. 在签到面板选择「Qoder → 配置令牌」，选择对应区域，粘贴 PAT，点「添加令牌」。支持多个账号。插件会先验证，再保存到 `~/.dsh/dsh-checkin-all/secrets.json`。
-3. 用命令行时可先运行 `dsh-checkin-all checkin qoder --dry` 查看识别到的账号数。干跑不联网验证令牌，也不领取积分。
-
-#### 用环境变量运行
-
-如果已为 [Qoder 国内版 CLI](https://docs.qoder.cn/cli/authentication) 或[海外版 CLI](https://docs.qoder.com/zh/cli/authentication) 配置了 PAT，可以让插件使用同一进程环境里的令牌。
-
-| 区域 | 令牌变量 |
-| --- | --- |
-| 国内版 | `QODERCN_PERSONAL_ACCESS_TOKEN` |
-| 海外版 | `QODER_PERSONAL_ACCESS_TOKEN` |
-
-默认关闭。需要时，在启动 DSH 或命令行的环境中设置 `DSH_CHECKIN_ALL_QODER_ENV=1`。例如，已配置上述令牌变量的 PowerShell 窗口可以运行以下命令。
+# Checkin Trio（签到三件套）
+
+> GitHub: [lihe-he/checkin-trio](https://github.com/lihe-he/checkin-trio) · fork 并扩展自 [AIcivilization/dsh-checkin-all](https://github.com/AIcivilization/dsh-checkin-all)
+
+一个本地 CLI + 本地 Web 控制台，以 **腾讯 WorkBuddy**、**豆包「天天领额度」**、**ZCode 限时套餐领取** 为核心，并接入更多 AI 应用与开发 Agent：
+
+- WorkBuddy 国内版 + 国际版
+- 豆包个人账号（网页 / 电脑版活动）
+- ZCode 国内版 + 国际版（领限时套餐，不是每日积分签到）
+- 每个平台支持多账号、只保存登录凭据、不收集密码
+- 干跑、退出码、历史状态、系统计划任务示例
+- **本地 Web 控制台**：在浏览器里登录、配置账号、查看状态、干跑和签到
+- **更多平台**：v1.7.0 新增 AutoClaw 国内/国际、Loomy、库库 AI（KukuAI）、CodeBuddy International 每日活跃；完整面板共 **22 个内置入口**
+
+> 这是基于 MIT 开源项目修改的本地工具，不是官方客户端。使用的是社区从官方客户端观察到的接口；接口、活动规则和风控会变。请只用于自己的账号，并自行评估是否符合服务条款。
+
+## 先说清楚：我检索到了什么
+
+检索和对比记录见 [RESEARCH.md](./RESEARCH.md)。结论是：**没有找到一个同时覆盖这三家、仍在维护、许可证清晰且适合直接拿来做的轻量项目**。最接近的情况是：
+
+| 项目 | 覆盖情况 | 许可证 | 结论 |
+| --- | --- | --- | --- |
+| [AIcivilization/dsh-checkin-all](https://github.com/AIcivilization/dsh-checkin-all) | WorkBuddy（国内 / 国际）、豆包，**没有 ZCode** | MIT | **选为主项目**，保留它成熟的 CLI、多账号、锁、台账和测试 |
+| [L0NE-6/ZCode-Daily](https://github.com/L0NE-6/ZCode-Daily) | ZCode 国内 / 国际套餐领取、OAuth、活动双来源 | MIT | **移植 ZCode 适配器** |
+| [L0NE-6/DoubaoWork-Daily](https://github.com/L0NE-6/DoubaoWork-Daily) | 豆包签到，含较新的活动组发现、确认回读和 UA | MIT | **用于修正主项目里较旧的豆包协议** |
+| [BorisSun0424-boop/zaoba](https://github.com/BorisSun0424-boop/zaoba) | WorkBuddy、豆包工作、智谱清言；没有 ZCode | MIT | 偏 macOS / 桌面 CDP，没有选 |
+| [luoyechenfei/ai-checkin](https://github.com/luoyechenfei/ai-checkin) | WorkBuddy、ZCode；没有豆包 | 未发现 LICENSE 文件 | 许可证不明确，没有复制它的代码 |
+| [ThedoRap/free-riding-agent](https://github.com/ThedoRap/free-riding-agent) | 三家都在一个 51 渠道的 API 网关里 | 需单独核对 | 体量远大于签到需求，没有选 |
+
+主项目固定在上游提交 `c680c3c`（v1.5.10）；ZCode 参考提交 `66441a2`；豆包参考提交 `a49420b`。来源、修改点和许可证保留说明在 [RESEARCH.md](./RESEARCH.md) 和 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+## 这个 fork 改了什么
+
+1. **新增 ZCode 适配器**（`lib/providers/zcode.js` + `lib/zcode-ledger.js`）
+   - 国内版 `zcode`、国际版 `zcode-intl`，两边的 JWT / 授权入口互相隔离。
+   - 同时读取 `billing/preview` 和 `marketing/touch`，按 `plan_id` 合并、按活动时间窗和优先级领取。
+   - 支持 `ZCODE_PLAN_ID` 指定套餐；`ZCODE_APP_VERSION` 覆盖客户端版本。
+   - 领取前补报 `app_launch` / `app_daily_active`；不想发可设 `ZCODE_ACTIVATION=0`。
+   - 台账只记录服务端确认的结果；`code=1003` 表示本期已领取，按成功处理。
+   - `code=3007` 明确提示需要抓取 `X-Aliyun-Captcha-Verify-Param`；不会自动破解验证码。
+   - 支持 `login zcode` / `login zcode intl` 的浏览器 OAuth 流程。
+2. **更新豆包适配器**（`lib/providers/doubao.js`）
+   - 先 `/alice/user/launch` 找当前活动组，再查 v3 详情，不再把活动组写死。
+   - 用 `daily_checkin` 状态对象识别签到任务，不再只认 `task_kind=daily_signin`。
+   - 请求 UA 带 `SamanthaDoubao/2.33.5`，请求参数对齐 2026-12 的公开实现。
+   - 领取后必须回读 `checked_in_today=true` 才算成功；未确认只记待回查，不重复提交领取。
+   - 上游要求活动页 SDK 签名时（`710010702`）给出明确的手动处理提示，不伪造成功。
+3. **统一入口**：`status trio`、`checkin trio [--dry]`、`cron trio`；也支持 `set doubao`、`set zcode`、`login zcode`。
+4. **新增独立 Web 控制台**（`lib/trio-web.js` + `web/trio.*`）
+   - 不用安装 DSH：`node bin/dsh-checkin-all.js web`（或 `npm run web`）启动，默认 <http://127.0.0.1:7788>。
+   - 页面只展示 WorkBuddy / 豆包 / ZCode 的五个入口，可管理账号、浏览器登录、粘贴 Cookie / JWT、单个签到、全部干跑和全部签到。
+   - API 复用上游 `createHandler` 并通过 `onlyIds` 限制服务范围；只监听 127.0.0.1，带 Host 校验、CSRF 头和 CSP；账号列表只返回脱敏信息。
+   - 新增 `/api/zcode` 脱敏账号路由，供网页管理 ZCode 国内 / 国际账号；前端不会回显已保存的凭据原文。
+5. **Windows 兼容**：让测试里的 POSIX 权限断言在 Windows 上跳过（Windows 不按 POSIX mode 位实现 chmod），修正测试的 `pkgRoot` 路径；权限语义本身请见下面“凭据存放”。修复 `openBrowser()` 在 Windows 使用 `cmd /c start` 时的引号转义 bug（会把授权链接变成 `\https://...` 并弹「找不到文件」），改用 `rundll32.exe url.dll,FileProtocolHandler <url>`，并只接受 http/https 地址。WorkBuddy / ZCode 登录授权页和 `web` 自动打开控制台都走这个公共函数。
+6. 其余上游服务仍保留在注册表中，但 `trio` 命令**只跑已配置的 WorkBuddy / 豆包 / ZCode**。
+7. **更多平台接入（v1.7.0）**
+   - **AutoClaw 国内版 / 国际版**：每日任务 `daily_signin`、桌面签到卡、登录活动奖励和 token 续期；协议层来自 MIT 的 `lin2670/magpie-plugins`（vendored 到 `vendor/magpie/autoclaw`）。
+   - **Loomy（讯飞）**：每日赠送积分刷新（`points/first-login`），首次会一并领取新手任务；协议层来自 MIT 的 `magpie-plugins/packages/loomy-auth`。
+   - **库库 AI（百度文库 GenFlowPro）**：`kukuai30` 每日签到；vendored MIT Python 脚本，只调用 `--no-tasks --no-lottery`，不额外执行任务中心 / 抽奖。需要 Python 3.8+（仅标准库）。
+   - **CodeBuddy International**：每日活跃会话（web console 创建一次极短会话，不是传统“点签到”）；需要 `codebuddy.ai` 的独立 access_token，不能与 WorkBuddy International 混用。
+   - **CodeBuddy 国内版**沿用现有 `buddy` 腾讯入口（同一套国内 CodeBuddy/WorkBuddy 后端与凭据）；**Trae Work / TRAE SOLO** 沿用现有 `trae` 入口，不重复加卡。
+   - **修正**：`CatPaw` 实查没有每日签到活动（magpie 的 CatPaw 适配器明确写明无签到）；**StepCode** 是限时、限量、需实名的额度活动，不等同每日签到，两者都没有伪造签到适配器。
+   - 完整面板右上角入口变为 **「全部服务」→ `/all`**，展示所有 22 个内置入口；主控制台首页仍聚焦 WorkBuddy / 豆包 / ZCode 的 5 个入口。新增平台在完整面板里用「配置凭据」手动粘贴，也可以用 CLI `set`。
+
+## 环境要求
+
+- Node.js **≥ 20**（本机验证：Windows，Node 24.18）
+- 无需 `npm install`：CLI 和测试只用 Node 内置模块
+- 库库 AI 适配器需要 **Python 3.8+**（只用标准库）；不在 PATH 时用 `CHECKIN_TRIO_PYTHON` 指向 Python 可执行文件
+- Windows 10/11、macOS 或 Linux 均可；`trio` 的日期口径固定为北京时间
+- WorkBuddy / ZCode 的浏览器 OAuth 需要能打开浏览器并访问对应站点
+
+在项目目录运行（下文的 `dsh-checkin-all` 是保留的上游命令名）：
 
 ```powershell
-$env:DSH_CHECKIN_ALL_QODER_ENV = '1'
-dsh-checkin-all checkin qoder --dry
+node .\bin\dsh-checkin-all.js status trio
 ```
 
-环境变量里的账号在面板中只读，插件不会将这些令牌另存到文件。面板和环境变量中的相同 PAT 只使用一次，优先使用面板配置的区域。Windows 计划任务需在任务运行的账号和环境中配置变量。
-
-### Trae
-
-Trae（国内版 / SOLO）的每日签到，读本机 Trae 桌面 App 或 CLI 的登录（`lib/providers/trae.js`）：
-
-```
-POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/status   今天签没签
-POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim    签到
-```
-
-- 凭据（全部读出来按账号去重，每个账号签一次）：
-  1. 桌面 App 的 `storage.json` 加密信封
-  2. 旧版 CLI 的 `~/.trae-cn/trae-jwt-token` / `~/.trae/trae-jwt-token`
-  3. **Trae CLI**（`trae-cli` / `traecli`）的 `~/.trae/cli/auth.json`、`~/.trae-cn/cli/auth.json`：
-     只读 `access_token`，不碰 refresh token、不续期，不和 CLI 抢令牌；海外区账号跳过（签到接口是国内版的）
-  4. 面板「账号」卡片里添加的令牌（可以好几个，VPS 上也能签）
-
-  本机的只读不落盘
-- 桌面 App 位置：`{TRAE SOLO CN | Trae CN | Trae | TRAE SOLO}/User/globalStorage/storage.json`
-- 「今天」按**北京时间**算
-
-### 豆包
-
-豆包的「天天领额度」每日签到（`lib/providers/doubao.js` + `browser-cookies.js`）：
-
-```
-POST https://www.doubao.com/alice/ug/campaign/v3/detail/        任务面板
-POST https://www.doubao.com/alice/ug/campaign/landing/checkin   领取（幂等，重复返回 idempotent:true）
-```
-
-- 凭据：豆包登录 Cookie（`doubao.com`），在面板里手动粘贴，或点「从本机豆包读」（豆包电脑版 / Chrome / Edge / Brave）
-- 「今天」按**北京时间**算
-
-#### ⚠️ 只有个人账号有签到，工作版没有
-
-**豆包工作版（DoubaoWork，`com.work.pc.doubao`）和飞书企业账号没有「每日签到」这个玩法。**
-它们的任务面板长这样：
-
-```
-tasks[].task_kind = chat_activity   ← 全是聊天任务，没有 daily_signin
-milestones[] = 累计 2000 / 5000 点额度里程碑
-progress.total_amount = 0
-```
-
-直接调签到接口，服务端会回：
-
-```json
-{ "code": 710010702, "msg": "系统错误", "data": null }
-```
-
-**注意这个错误码不是登录失效**（失效是 `710012001`）。`710010702` 表示 cookie 是好的，
-但这个账号没有可领的签到活动。插件会识别成 `no_task` 状态并说明原因，不当作故障重试。
-
-判断账号类型：Cookie 里有 `feishu_dpop_keypair` / `has_biz_token` 基本就是工作/企业号，
-换个人豆包账号（[doubao.com](https://www.doubao.com) 网页版登录后的 Cookie）即可。
-
-
-### 华为 CodeArts
-
-华为云 CodeArts 的每日登录积分（`lib/providers/codearts.js`）。四步，全部打同一个网关，
-每个请求都要**华为云 SDK-HMAC-SHA256 签名**：
-
-```
-GET  https://snap-access.cn-north-4.myhuaweicloud.com/snap-manager/v1/statistics/plugin   账户信息
-GET  .../v1/ops/delivery?channel=IDE                                                      活动列表
-POST .../v1/ops/claim   {"campaignId":"1","channel":"IDE"}                                 领取
-POST .../v1/ops/confirm {"campaignId":"1"}                                                 确认
-```
-
-- 凭据：**点面板的「登录」按钮，浏览器授权一次，之后自动续期**，不用手抠 AK/SK。
-  旧版 ticket 登录和手动配置的 `{ access_key_id, secret_access_key, security_token? }` 仍兼容，
-  但它们没有 `refresh_token`，临时凭据到期后需要重新授权。
-
-#### 浏览器登录怎么走的
-
-新版走官方 IAM OAuth（PKCE + DPoP，`lib/providers/codearts-refresh.js`，仅用 Node 内置 crypto）：
-
-1. 本地起随机高位端口的回调服务器 `http://127.0.0.1:<port>/oauth/callback`
-2. 打开 `https://codearts.huaweicloud.com/portal/authorize`，带 `client_id=codearts-agent`、PKCE 挑战和 ticket
-3. 你在浏览器登录并同意授权，华为云把授权码回调到本地
-4. `POST https://sts.cn-north-4.myhuaweicloud.com/v1/oauth2/tokens`：用授权码 + `code_verifier`
-   和 DPoP proof 换临时 AK/SK/security_token（约 2 小时）以及 `refresh_token`
-5. 用新凭据调签名接口 `/v5/caller-identity` 取真实账号名，写入 `secrets.json` 对应账号
-6. 临时凭据距到期不足 10 分钟或已经过期时，用 `refresh_token` + 原 `code_verifier` + 持久化的
-   DPoP 私钥静默换新；新临时密钥和轮换后的 `refresh_token` 一起原子写回原账号。
-   按账号跨进程文件锁串行，避免并发消费同一个一次性 `refresh_token`
-
-`refresh_token` 失效、密码变更或授权被撤销后需要重新点一次「登录」。
-登录回调成功后旧 ticket 流程（`lib/providers/codearts-login.js`）保留作兼容代码。
-
-- **不是所有账户都能签**：`is_credit_package=false`（Token 计费账户）直接判为没有这个活动。
-  注意 `/snap-manager/v1/statistics/plugin` 返回的是**顶层业务对象**，不是 `{ code, data }`；
-  而 `/v1/ops/*` 是 envelope。解包时两者都要认，否则会把正常积分账户误判成非积分账户。
-- 幂等靠 `claimable` + `status`（`CLAIMED`/`CONFIRMED`/`CONSUMED` 算已领），不会重复 POST
-- 多账号：同一账号重新授权更新原条目，新账号追加到 `accounts[]`，不会覆盖已有账号
-
-签名有三个坑（实现里都处理了，`test/providers.test.js` 有逐字节比对）：
-
-1. **参与签名的 URI 必须补尾斜杠**：`/v1/ops/claim` 要按 `/v1/ops/claim/` 签，但请求仍打不带斜杠的
-2. `host` 参与签名但**不要手动设** header，交给运行时
-3. claim 的 body 有 `channel`、confirm 的**没有** —— 两个 body 不同，签名必须各算各的
-
-#### 浏览器登录怎么走的
-
-和官方客户端同一条链路（`lib/providers/buddy-login.js`）：
-
-1. `POST /v2/plugin/auth/state?platform=ide` → 拿 `state` 和授权地址
-2. 打开授权页（补 `version` + `loginSessionId`），你在浏览器登录腾讯账号
-3. 轮询 `GET /v2/plugin/auth/token?state=` —— 未确认时服务端回 `code 11217 "login ing..."`
-4. 拿到 token 后查 `GET /v2/plugin/login/account?state=` 补 user_id / enterprise_id
-5. 写进 `secrets.json` 的 `manual.buddy.accounts[]`
-
-两个产品线各自注册成独立服务：国内版（`copilot.tencent.com`）是 `buddy`，填 `region: cn`；
-国际版 WorkBuddy（`www.workbuddy.ai`）是 `buddy-intl`，填 `region: intl`。
-两张卡片各自登录：点国内版的「登录」打开 `copilot.tencent.com` 授权页，点国际版的「登录」打开
-`www.workbuddy.ai` 授权页，互不干扰。凭据都存在 `manual.buddy.accounts[]`，按 `region` 分给两张卡片。命令行：
+也可以把它看成“三件套”命令：
 
 ```bash
-node bin/dsh-checkin-all.js login buddy          # 国内版
-node bin/dsh-checkin-all.js login buddy-intl     # 国际版（等价于老写法 login buddy intl）
+npm run status      # = status trio
+npm run dry         # = checkin trio --dry
+npm run checkin     # = checkin trio
 ```
 
-### 腾讯 WorkBuddy（国内版 / 国际版）
+## 可视化控制台（推荐）
 
-腾讯 WorkBuddy 的每日领取（`lib/providers/buddy.js`）。国内版注册为 `buddy`，国际版注册为 `buddy-intl`，
-协议相同，只是 endpoint / apiDomain / productCode / User-Agent 不同。
+![Checkin Trio 本地控制台](./docs/web-console.png)
 
-> 对外统一叫 **WorkBuddy**。底层有两个产品线，技术标识 `productCode` 分别是
-> `codebuddy`（国内版）和 `workbuddy`（国际版）—— 那是发给服务端的，不能改。
+在项目目录运行：
 
-```
-POST {endpoint}/v2/billing/meter/checkin-activity-status   活动状态（active / today_checked_in / streak）
-POST {endpoint}/v2/billing/meter/daily-checkin             领取
-POST {endpoint}/v2/billing/meter/get-user-resource         余额
+```powershell
+node .\bin\dsh-checkin-all.js web
+# 或者
+npm run web
 ```
 
-- 国内版 `https://copilot.tencent.com`（`buddy`）；国际版 `https://www.workbuddy.ai`（`buddy-intl`），
-  两边都走上面这三个接口，登录也各用各的授权页
-- 认证是一串头，少一个服务端只回 401 HTML（很难看出原因）：
-  ```
-  Authorization: Bearer <access_token>
-  X-Domain: copilot.tencent.com        # 国际版是 www.workbuddy.ai
-  X-Product: SaaS
-  X-Product-Code: codebuddy            # 国际版是 workbuddy
-  X-User-Id / X-Enterprise-Id / X-Tenant-Id   有就带
-  User-Agent: CodeBuddyIDE/1.106.1     # 国际版是 WorkBuddy/5.5.2 ...
-  ```
-- 错误码：`10001`/`1001` = 今天已领；`1002` = 无资格；`1003` = 活动结束（后两个按 `no_task` 处理，不当故障重试）
-- 支持多个 token（多账号），存 `manual.buddy.accounts[]`（`region` 区分国内 / 国际，两张卡片各读各的）
+启动后会自动打开 <http://127.0.0.1:7788/>（默认只监听 127.0.0.1，不会暴露到局域网；按 Ctrl+C 停止）。端口被占用时：
 
-> **没做的渠道**：dsh-free-model 里另有 LobsterAI、Loomy、ZCode、Cline、Gemini，
-> 但 Cline / Gemini **本身没有每日领取**（只有余额或额度查询），
-> 另外三个需要另外的账号体系（有道 / 讯飞微信 / 智谱），本机没有登录态，没做。
-> （Raccoon 就是下面的「商汤小浣熊」，已经做了。）
-
-### 商汤小浣熊
-
-商汤「小浣熊」（[xiaohuanxiong.com](https://xiaohuanxiong.com)）的每日积分（`lib/providers/xiaohuanxiong.js`）。
-
-**它没有「点一下签到」的按钮**——每日积分是服务端发的：
-
-- 每天 **00:00（北京时间）** 自动发当日额度，默认当天 24:00 清零
-- **当天登录一次**，有效期就从「当天 24:00」延长到 **7 天**（这就是「打卡」的全部意义）
-- 免费版 300 积分/日；个人升级版 500/日 + 10000/月；企业版 1000/日/人 + 30000/月
-
-所以插件的「签到」= 用你的登录态读一遍账户，确认今天的额度到账了、顺手发一次心跳续期；
-如果流水里还没有今天的 `daily_grant`，再按官方桌面端的**两步领取**补一次：
-
-```
-GET  /api/web/points/v1/balance                                余额（available_points / user_category）
-GET  /api/web/points/v2/bills?paging.limit=20&type=all         积分流水（biz_type=daily_grant / daily_expire）
-POST /api/web/auth/v1/devices_current_heartbeat                登录心跳（当日登录 → 有效期延长到 7 天）
-GET  /api/web/office/v3/setting_info                           激活当日 Web 会话（团队号走 /api/web/org/user/office/v1/setting_info）
-POST /api/web/desktop/v1/login/points/grant                    领取每日积分（空 body，返回 data.granted）
+```powershell
+node .\bin\dsh-checkin-all.js web --port 7790
+node .\bin\dsh-checkin-all.js web --no-open   # 不自动开浏览器
 ```
 
-判定：流水里今天有 `biz_type=daily_grant` → `already_claimed`（已到账，不动）；
-没有 → 发心跳 → 再查一次流水，到账了就 `claimed`；还没到 → `setting_info` + `points/grant` 两步领取：
-`granted:true` 本次领到（`claimed`），`granted:false` 今日已领过（`already_claimed`），
-都还没成 / 5xx / 网络错误 → `not_yet`（稍后自动重试）；401 仍转 `needs_login`。
-面板读流水为空时也会看 `setting_info` 的 `daily_point_claim`（`status=claimed` 即显示已领）。
+页面里可以：
 
-**登录：点卡片上的「登录」，弹一个窗口，你自己登（`lib/providers/xiaohuanxiong-login.js`）**
+- 查看 5 个入口的登录状态、最近一次结果和最近记录；
+- WorkBuddy / ZCode 点「浏览器登录」走官方授权页；豆包点「配置 Cookie」粘贴 Cookie，也可以试「从本机豆包读取」；
+- 点「管理账号」查看脱敏账号列表、手动添加、删除账号；多账号会分别列出；
+- 单个入口签到 / 领取套餐，或者「全部干跑」「全部签到」（只处理已配置的账号）。
+- 右上角 **「全部服务」** 打开 `/all` 完整面板：那里列出全部 22 个入口（原有 11 个内置签到服务、AutoClaw 国内/国际、Loomy、库库 AI、CodeBuddy International，以及 Epic 免费游戏），可给新平台配置手动凭据、看状态、签到和执行原有的登录流程。
 
-不用复制粘贴 Cookie。点「登录」之后插件会：
+控制台是**手动操作面板**，不会启动内置定时器，也不会替你创建系统任务；定时仍用下一节的 Windows 任务计划或 cron。它不需要 DSH，不会把已保存的 JWT / Cookie / access_token 原文回传到页面。
 
-1. 用**独立 profile** 起一个真的 Chrome 窗口（`~/.dsh/dsh-checkin-all/browser/xiaohuanxiong`），
-   直接打开登录页 <https://xiaohuanxiong.com/login?product_code=work&redirect_url=%2Fwork%2Fhome>
-   （手机号 / 微信扫码都在这个页面上，登完自动回办公端）
-2. 你在那个窗口里照常登录 —— **账号密码只输给官网，插件全程不碰**
-3. 插件通过 CDP 读那个窗口里 `xiaohuanxiong.com` 域的 cookie，挑出 `xhx_token` /
-   `raccoon_token`，先调一次余额接口**验证真的能用**（游客 token 换不出余额，会被判为还没登录）
-4. 验证通过 → 关窗口、把凭据写进 `secrets.json`、顺手把昵称记成账号名
+> 如果更新前在 Windows 点「浏览器登录」弹出「Windows 找不到文件 `\https://...`」，这是旧版 `openBrowser()` 的 `cmd /c start` 引号转义问题（不是链接失效）。**v1.6.1 起已修复**；请关闭旧控制台 / 旧进程，重新启动 `web` 后再试，当前版本徽标应为 `v1.7.0`。
 
-窗口默认等 5 分钟；profile 会留着，下次点「登录」通常已经是登录态，一秒就取到 token。
-同一个号重复登录会覆盖原来那条账号记录，不会越登越多；**要换另一个号**，先删掉
-`~/.dsh/dsh-checkin-all/browser/xiaohuanxiong` 再点「登录」（新 profile 是干净的未登录态）。
+## 第一次使用：逐平台登录
 
-也可以手填（不想开窗口的话）：浏览器打开 xiaohuanxiong.com 登录 → 开发者工具 → Application →
-Cookies → 复制 `xhx_token` 的值，粘到面板「配置凭据」。整条 Cookie 或裸 Bearer token 都认；
-旧版的 `<前缀>raccoon_token` 也认。
+所有命令都在 `checkin-trio` 目录执行；把 `node .\bin\dsh-checkin-all.js` 记成 `CHECKIN` 会更短。
 
-```bash
-dsh-checkin-all set xiaohuanxiong xhx_token的值
-dsh-checkin-all set xiaohuanxiong "整条 Cookie 串" --name 主号
+### 1) WorkBuddy（推荐 OAuth）
+
+```powershell
+node .\bin\dsh-checkin-all.js login buddy
 ```
 
-> 为什么是「弹窗口」而不是直接读你日常浏览器的 Cookie：macOS 上读 Chrome/Edge 的 Cookies 库要过
-> 沙箱和钥匙串两道（`Operation not permitted`），读不了；而且那样会把用户的浏览数据一起碰。
-> 独立 profile 只装小浣熊这一件事，干净、可复用、还能随时删掉。
-> 只在装了 Chrome / Edge / Brave / Chromium 的机器上可用；没有浏览器时退回手填。
-> token 失效时返回 `needs_login`，面板会提示重新贴一次，不会当故障反复重试。
+会打印授权地址并在本机打开浏览器，等你在浏览器里完成腾讯登录后自动保存令牌。国际版：
 
-### 天翼 AI（TeleAgent）
-
-中国电信「天翼 AI」（[agent.teleai.com.cn/teleagent](https://agent.teleai.com.cn/teleagent)）的每日积分
-（`lib/providers/teleagent.js`）。
-
-它的签到在「积分福利社」里：服务端每天挂一条活动，用户点「立即领取」才到账。
-插件的流程和网页端一模一样：
-
-```
-GET  /user/portal/companyStore/userCenter                 账户（current_points_balance 余额）
-GET  /user/portal/companyStore/v3/checkDayTask?theme=light 当日活动 activity_data[]
-GET  <activity.jump_url>                                   领取（jump_url 就是领取地址）
-GET  /user/portal/companyStore/checkTask                   首登礼 / 月度礼
+```powershell
+node .\bin\dsh-checkin-all.js login buddy-intl
+# 兼容写法：node .\bin\dsh-checkin-all.js login buddy intl
 ```
 
-- 可领判定：`action_status` ∈ `incomplete` / `not_joined` / `fixed`（和前端同一个集合）
-- 领取地址：直接取 `jump_url`，把 `/superCowork/sapi` 前缀去掉后 GET（前端就是这么干的）
-- `action_type === 'web'` 的活动只是跳转（不产生领取），跳过
-- 接口前缀两套都试：先 `/meter/super-agent/user/portal`（web 门户），不通再退回
-  `/superCowork/sapi/user/portal`（桌面端）
+手动备用（把 access_token 换成自己的）：
 
-判定：有可领活动 → 逐个领 → 重读一次状态 → `claimed`（带本次拿到的积分）；
-都已经领完 → `already_claimed`；有活动但服务端没给结果 → `not_yet`（稍后自动重试）。
-
-**登录：和小浣熊一样，点「登录」弹窗口，你自己登**（`lib/providers/teleagent-login.js`）
-
-1. 用独立 profile 起一个 Chrome（`~/.dsh/dsh-checkin-all/browser/teleagent`），打开
-   <https://agent.teleai.com.cn/meter/teleagent-login/login>
-2. 你在窗口里照常登录（手机号 / 扫码都行，账号密码只输给官网，插件不碰）
-3. 插件通过 CDP 读那个窗口 `teleai.com.cn` 域的 cookie，挑出 `operationToken`
-   （读不到就读 localStorage 的 `user_token` / `sso_token` / `console_token`），
-   先调一次 userCenter **验证真的能用**，通过才写进 `secrets.json`
-
-也可以手填：浏览器登录后开发者工具 → Application → Cookies 复制 `operationToken`，
-粘到面板「配置凭据」；整条 Cookie 或裸 token 都认。
-
-```bash
-dsh-checkin-all set teleagent operationToken的值
-dsh-checkin-all set teleagent "整条 Cookie 串" --name 主号
+```powershell
+node .\bin\dsh-checkin-all.js set buddy "<access_token>" --name "主号"
+node .\bin\dsh-checkin-all.js set buddy-intl "<access_token>" --name "国际号"
 ```
 
-> token 失效（HTTP 401 / `code:"4001"`）时返回 `needs_login`，面板提示重新登一次，
-> 不会当故障反复重试。要换另一个号，先删掉 `~/.dsh/dsh-checkin-all/browser/teleagent` 再点「登录」。
+### 2) 豆包（Cookie）
 
-### OfficeAce（华为云，实验）
+豆包没有公开的 OAuth 登录接口，适配器需要网页登录 Cookie（至少包含 `sessionid` 或 `sessionid_ss`）：
 
-华为云 AgentArts 的办公助手每天可以领一次奖励积分（`lib/providers/officeace.js`，移植自 dsh-model 的签到）：
+1. 用**自己的账号**在浏览器登录 <https://www.doubao.com>；
+2. F12 → Network → 选一个发往 doubao.com 的请求 → Request Headers → 复制 `Cookie` 的整串值；
+3. 保存到本机（PowerShell 里 Cookie 用单引号包住）：
 
-```
-登录：华为云 OAuth（授权码 + PKCE + DPoP），回调在华为云 AgentArts，按 state 轮询取回授权码
-      → STS 换临时 AK/SK + security token（约一天）和一次性 refresh token
-领取：POST https://officeace.cn-southwest-2.huaweicloud-agentarts.com/v1/subscription/bonus/claim
-      （华为云 APIG 签名 V11-HMAC-SHA256）
+```powershell
+node .\bin\dsh-checkin-all.js set doubao 'sessionid=你的值; sessionid_ss=你的值' --name "主号"
 ```
 
-- 面板点「登录」→ 浏览器里用华为云账号登录 → 回到面板就好了；**每登录一次加一个账号**，同一个华为云项目再登录是更新那个账号
-- 临时密钥快到期会自动续期，新的 refresh token **只能用一次**，换完立刻写回那一个账号（不碰别的账号）
-- 所以这份登录**不能复制到别的机器**（两边会互相顶掉），每台机器各自登录
-- 登录失效时那个账号显示「需要重新登录」，不影响其他账号，也不会反复重试
-- 「今天」按**北京时间**算
+同一个 `uid_tt` 的账号再次 `set` 会更新 Cookie，不会重复添加。只支持个人版“天天领额度”活动；企业 / 工作版账号多数没有这个签到任务，会报告 `no_task` 而不是假装成功。
 
-### 有道 LobsterAI
+### 3) ZCode（推荐 OAuth）
 
-有道 LobsterAI（`https://lobsterai.youdao.com/`）每天可以领一次「每日积分礼」（100 积分）。接口来自开源桌面端 `netease-youdao/LobsterAI`（`lib/providers/lobsterai.js`、`lib/providers/lobsterai-login.js`）：
-
-```
-活动位：GET  https://lobsterai-server.youdao.com/api/client-activities/slot?placement=desktop_sidebar
-             &clientVersion=<版本>&containerApiVersion=2&platform=darwin
-状态：  GET  /api/client-activities/<activityCode>/context?configRevision=<n>
-             （Authorization: Bearer <accessToken>；返回 claimedToday / claimedDays / rewardCredits / actions）
-领取：  POST /api/client-activities/<activityCode>/actions/check_in
-             body: { configRevision, idempotencyKey, payload: {} }
-             （已领时回 code 51104「活动奖励已领取」；51102 = 登录失效）
-登录：  门户 https://lobsterai.youdao.com/portal#/login?source=electron&redirect_uri=http://127.0.0.1:<端口>/auth/callback?return_to=…&state=…
-        → 本地回调拿 code → POST /api/auth/exchange { authCode } → { accessToken, refreshToken, user }
-续期：  POST /api/auth/refresh { refreshToken } → 新的 accessToken / refreshToken
-        （accessToken 30 天、refreshToken 180 天；旧 refreshToken 换完还能继续用）
+```powershell
+node .\bin\dsh-checkin-all.js login zcode        # 国内版
+node .\bin\dsh-checkin-all.js login zcode intl   # 国际版（等价 login zcode-intl）
 ```
 
-- **零配置**：本机装了 LobsterAI 桌面端并登录着的，自动**只读**它的 SQLite（macOS `~/Library/Application Support/LobsterAI/lobsterai.sqlite`，Windows `%APPDATA%\LobsterAI\`，Linux `~/.config/LobsterAI/`）里 `kv` 表的 `auth_tokens` / `auth_user`，不用重新登录
-- **也可以点「登录」**：在浏览器里打开 LobsterAI 门户登录页，登完回调到本机、自动换令牌保存，每登一次加一个账号（同一个账号再登录是更新那条）
-- **VPS 上和其他服务一样**：本机 `bash scripts/sync-to-vps.sh <ssh目标>` 会把 `lobsterai.sqlite` 一起同步过去（`deploy-vps.sh` 生成的环境变量里带 `LOBSTERAI_DATA_DIR`），VPS 上不用登录、直接读就行；过期了重跑一次同步。想手动配也可以用 `dsh-checkin-all set lobsterai '<accessToken>,<refreshToken>'`（或面板「配置凭据」粘贴 `auth_tokens` 的 JSON）
-- **VPS / 远程点「登录」**：LobsterAI 门户只把授权码回调到 `http://127.0.0.1:<随机端口>/auth/callback`（官方桌面端就是这么登的，不像 WorkBuddy / OfficeAce 那样服务端按 state 轮询），所以远程时多一步：在你自己电脑的浏览器里登录完，页面会**打不开**这个 127.0.0.1 地址（正常现象），把地址栏里那一整条地址（含 `code=…&state=…`）复制回来——
-  - 面板：登录弹窗下面的输入框粘贴 → 点「提交回调地址」
-  - 命令行：`dsh-checkin-all login lobsterai` 后直接粘贴到终端回车
-  插件校验 state 后就会换令牌保存。在本机（浏览器和插件同一台机器）点「登录」不需要粘贴，和别的服务一样自动完成
-- **多账号**：本机桌面端那个号 + 面板添加的号一起签；手动加了和本机同一个号的，以手动那条为准，不重复签
-- 令牌过期自动用 refreshToken 续期，新令牌写回 `secrets.json`（手动账号）或 `manual.lobsterai.localRefreshed`（本机账号，不改桌面端数据）；续期被拒显示「登录已过期」
-- 「今天」按**北京时间**算（活动时区 `Asia/Shanghai`）
+浏览器里完成授权后，CLI 会轮询 OAuth 状态并保存 JWT 与固定的 `device_mid`。国内版与国际版是两套账号体系，JWT 不通用。
 
-### Epic 每周免费游戏
+手动备用（`device_mid`、`captcha` 都可省略；`captcha` 仅在服务端要求验证码时需要）：
 
-Epic 每周免费游戏（`lib/providers/epic.js`、`lib/providers/epic-login.js`）是半自动的：插件只看列表、查游戏库、提醒，**不替你下单**（结账有风控和验证码，全自动既不稳也容易违反用户协议）：
-
-```
-看列表：GET https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=zh-CN&country=CN&allowCountries=CN
-        （免费 = discountSetting.discountPercentage === 0 且在促销时间窗内；打折的不算）
-登录：  设备码登录（和电视、主机上登录一样）：POST /oauth/deviceAuthorization → 浏览器打开激活链接确认
-        → POST /oauth/token grant_type=device_code → POST /public/account/<id>/deviceAuth
-        → { accountId, deviceId, secret }，不过期，改密码或在 Epic 后台撤销才失效
-查库：  GET https://entitlement-public-service-prod08.ol.epicgames.com/entitlement/api/account/<id>/entitlements
-        （用 deviceAuth 换 token；同时读账号注册国家，决定按哪个地区判断）
+```powershell
+node .\bin\dsh-checkin-all.js set zcode "<jwt>|device_mid|captcha" --name "主号"
+node .\bin\dsh-checkin-all.js set zcode "<jwt>" --region intl --name "国际号"
 ```
 
-- 地区：按 Epic 账号注册的国家算（没登录默认国区），几个不同地区的号可以同时登录，各按各的地区判断能不能领、领没领；环境变量 `DSH_CHECKIN_ALL_EPIC_COUNTRY=US` 之类可强制所有账号按某个地区算
-- 多账号：每款游戏下面按号列一行（已入库 / 待领取 / 领不了）；「去领取 ↗」用你平时浏览器里登录的那个号，其它号各有专用 Chrome 窗口（`~/.dsh/dsh-checkin-all/epic-browser/<accountId>/`，0700，里面是这个号的 Epic 网页登录；号删掉后一起删）
-- 「用这个号领 ↗」：在那个号的专用窗口里打开游戏商店页（不直接开 `/purchase` 结账页——专用窗口没完整商店登录态时 Epic 会回 400），点「获取」→「下订单」；窗口里没登录态（第一次用或过期了）会先开对应地区的 Epic 登录页，登完跳回游戏页
-- 状态存在 `~/.dsh/dsh-checkin-all/epic.json`（手动标记、提醒过的、每周历史），登录凭据存在 `secrets.json`（0600）
-- 本机没有 Chrome / Edge（如 DSH 跑在服务器上）时，退回为复制链接到你自己登录着 Epic 的浏览器里打开
+ZCode 的手动 JWT 通常从已登录 ZCode 客户端的 `Authorization: Bearer ...` 请求头取得；不确定时优先用上面的 `login zcode`。
 
-## 隐私
+> ⚠️ Token / Cookie 等同于账号凭据。不要贴进聊天、Issue、Commit 或公开日志。`set` 命令会把参数留在你的命令历史里，在意的话登录后清理历史即可。
 
-- 不保存账号密码，只用 App 已经存好的 OAuth 凭据（或 Epic 的设备凭据）
-- 除了各服务自己的签到 / 登录接口（含 Epic 的促销列表、账号与游戏库接口），不往任何地方发请求
-- 签到历史只写在本机 `~/.dsh/dsh-checkin-all/`
+## 更多平台（v1.7.0）
 
-## 部署到 VPS（无图形界面）
+启动 `web` 后打开 <http://127.0.0.1:7788/all>，或点首页右上角 **「全部服务」**。完整面板与 CLI 共用凭据和状态，共 **22 个入口**；首页的 5 个三件套入口仍是专用快速面板。完整面板里新平台用「配置凭据」粘贴，CLI 等价命令如下：
 
-可以。三个服务都支持，详细步骤见 **[docs/VPS.md](docs/VPS.md)**。
-
-三步：
-
-```bash
-# 1) 传代码
-rsync -av ~/dsh/dsh-checkin-all/ vps:/opt/dsh-checkin-all/
-
-# 2) 传凭据（在本机跑）
-bash ~/dsh/dsh-checkin-all/scripts/sync-to-vps.sh vps
-
-# 3) 装（在 VPS 上）
-ssh vps 'bash /opt/dsh-checkin-all/scripts/deploy-vps.sh /opt/dsh-checkin-all'
+```powershell
+node .\bin\dsh-checkin-all.js set autoclaw "<access>|<refresh>|<deviceId>" --name "Auto 主号"
+node .\bin\dsh-checkin-all.js set autoclaw-intl "<access>|<refresh>|<deviceId>" --name "Auto 国际"
+node .\bin\dsh-checkin-all.js set loomy "<session>" --name "Loomy 主号"
+node .\bin\dsh-checkin-all.js set kukuai "<完整 Cookie，至少含 BDUSS>" --name "库库主号"
+node .\bin\dsh-checkin-all.js set codebuddy-intl "<access_token>" --name "CB 国际"
 ```
 
-要点（细节见 docs/VPS.md）：
+- **AutoClaw**：国内 / 国际分别存账号，`access` 必填，`refresh` 和 `deviceId` 建议一起给；会做每日任务、桌面签到卡和登录活动奖励，并自动写回续期后的 token。
+- **Loomy**：`session` 来自 Loomy 登录态；调用每日赠送积分刷新，首次还会一并处理新手任务。这个入口是活动 / 积分逻辑，不是传统签到按钮。
+- **库库 AI**：完整浏览器 Cookie（`BDUSS` 必填，最好保留 `PTOKEN`、`BAIDUID` 等整段 Cookie）；需要 Python 3.8+（标准库即可，`CHECKIN_TRIO_PYTHON` 可指定解释器），只调用 `--no-tasks --no-lottery` 做每日 `kukuai30` 签到。
+- **CodeBuddy International**：需要 `www.codebuddy.ai` 的独立 access_token，不是 WorkBuddy International 的 token。它没有传统签到按钮，会创建一次很短的 “Hi” 会话点亮每日活跃。国内 CodeBuddy 使用现有 **WorkBuddy 国内版** `buddy` 入口（同一套腾讯 CodeBuddy 国内后端），不要重复配置。
+- **原有 11 个内置签到服务**：`minimax`、`qoder`、`trae`、`codearts`、`xiaohuanxiong`、`teleagent`、`officeace`、`lobsterai`、`lingxi`、`dumate`、`astudio`，例如 `node .\bin\dsh-checkin-all.js status trae` / `checkin qoder`；完整面板里也都可见。`epic` 是免费游戏，不算签到。
+- **没有伪造的适配器**：`CatPaw` 的 magpie 适配器明确写「无签到：CatPaw 没有每日签到活动」，所以不接；`StepCode` 是限时、限量、需实名的额度活动（社区资料见 free-riding-agent），不是每日签到，暂时也不当作签到接入。
 
-- **时区**：VPS 多是 UTC，灵犀和搭子按北京时间算日期 → 签到时间设 **01:00**
-- **MiniMax 的 refresh token 一次性**：VPS 默认只读（`DSH_CHECKIN_ALL_READONLY=1`），
-  本机要定时 `sync-to-vps.sh` 同步；或者干脆只让 VPS 跑、本机关掉
-- **灵犀和搭子不受限制**：cookie 多处使用不会互相失效
+## 日常使用
 
-### 环境变量
+```powershell
+node .\bin\dsh-checkin-all.js status trio          # 只读：登录状态 + 今天状态（会查询接口）
+node .\bin\dsh-checkin-all.js checkin trio --dry   # 干跑：不请求签到/领取接口
+node .\bin\dsh-checkin-all.js checkin trio         # 正式签到 / 领取
+node .\bin\dsh-checkin-all.js status zcode          # 只看一个服务
+node .\bin\dsh-checkin-all.js checkin buddy        # 只跑 WorkBuddy 国内版
+node .\bin\dsh-checkin-all.js checkin zcode-intl   # 只跑 ZCode 国际版
+```
 
-| 变量 | 作用 |
-| --- | --- |
-| `MINIMAX_DATA_DIR` | MiniMax 数据根目录（默认 `~/.minimax`） |
-| `LINGXI_DATA_DIR` | 灵犀数据目录（默认 macOS 的 `~/Library/Application Support/WPS 灵犀`） |
-| `DUMATE_DATA_DIR` | DuMate 数据目录（默认 `~/Library/Application Support/qianfan-desktop-app`） |
-| `ASTUDIO_DATA_DIR` | AStudio 用户数据目录（默认 `~/.acode/acode/userdata`） |
-| `ASTUDIO_VERSION` | AStudio 版本号（默认自动读 App 的版本，读不到用 `3.5.5`） |
-| `DSH_CHECKIN_ALL_QODER_ENV` | 设为 `1` 后允许使用 [Qoder 的 PAT 环境变量](#qoder)，默认关闭 |
-| `LOBSTERAI_DATA_DIR` | LobsterAI 桌面端数据目录（默认按系统找 `LobsterAI/lobsterai.sqlite`） |
-| `LOBSTERAI_VERSION` | 上报给 LobsterAI 活动接口的客户端版本（默认自动读 App 版本，读不到用 `2026.12.17`） |
-| `DSH_CHECKIN_ALL_READONLY` | `1` = 不刷新 refresh token |
-| `DSH_CHECKIN_ALL_HOME` | 插件自己的状态目录（默认 `~/.dsh/dsh-checkin-all`） |
+`trio` 是 `buddy`、`doubao`、`zcode`、`zcode-intl` 的已配置账号合集；`--dry` 是**跳过所有网络请求**的演练，不验证 token/cookie 是否仍有效。要检查登录态用 `status trio`。
 
-> 凭据文件的记录 key 里嵌了 **authHome 的绝对路径**，换目录后算出来的 key 对不上。
-> 插件会自动按 service 前缀兜底找（`lib/credentials.js` 的 `pickRecord`），所以拷过去能用。
+退出码：`0` 表示本轮没有失败（含已领取 / 无任务 / 等待下一轮），`1` 表示有失败或需要你处理（如验证码、手动签到），`2` 表示命令用法/参数错误。
 
-## 开发
+### 结果语义
 
-```bash
+| outcome | 含义 | 是否会记成今天已完成 |
+| --- | --- | --- |
+| `claimed` | 本次领取 / 签到被服务端确认 | 是 |
+| `already_claimed` | 今天 / 本期已领取 | 是 |
+| `not_yet` | 活动窗口没到、详情暂未确认 | 否，稍后重试 |
+| `no_task` | 这个账号今天没有该活动 | 否，但不算故障 |
+| `needs_login` | 登录失效、ZCode 验证码 / 设备校验需要你处理 | 否 |
+| `to_claim` | 豆包要求客户端页面处理，需要你手动签到 | 否 |
+| `dry-run` | 演练，没有发签到请求 | 否 |
+| `failed` | 真失败，按上游重试策略重试 | 否 |
+
+## 定时运行
+
+**Windows**（脚本会创建当前用户的每日任务，默认每天 08:10；没有自动执行，需要你主动运行）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-trio-task.ps1 -Time 08:10
+```
+
+脚本创建的任务名是 `CheckinTrioDaily`，执行 `node.exe bin\dsh-checkin-all.js cron trio`。可用 `Get-ScheduledTask -TaskName CheckinTrioDaily | Get-ScheduledTaskInfo` 查看下次运行时间。
+运行日志在 `%LOCALAPPDATA%\checkin-trio\cron.log`（由 `scripts\run-trio.ps1` 追加，超过 5 MB 会轮转为 `cron.log.1`）。任务以当前用户交互登录方式运行，锁屏仍可执行，但需要你处于已登录状态。
+
+**Linux / macOS cron**（路径换成你的实际位置；cron 时间按系统本地时区）：
+
+```cron
+10 8 * * * /usr/bin/node /path/to/checkin-trio/bin/dsh-checkin-all.js cron trio >> "$HOME/.checkin-trio-cron.log" 2>&1
+```
+
+`cron trio` 只处理已配置且未单独关闭的三家账号，并遵守全局 `on` / `off`。`checkin trio` 是手动立即执行，不受开关限制。
+
+> `time 08:30` 是上游 DSH 插件内调度器的时间，**不会**修改 Windows 任务计划或 crontab。CLI 定时请直接改计划任务 / cron。
+
+## 凭据与状态放在哪
+
+默认目录：`%USERPROFILE%\.dsh\dsh-checkin-all`（macOS/Linux：`~/.dsh/dsh-checkin-all`）。可用 `CHECKIN_TRIO_HOME` 改到别处（上游 `DSH_CHECKIN_ALL_HOME` 仍兼容）。主要文件：
+
+- `secrets.json`：WorkBuddy access_token、豆包 Cookie、ZCode JWT / captcha 等，**明文 JSON**；在 POSIX 上尽力设 0600，Windows 上由用户目录 ACL 保护，不额外加密。
+- `state.json`：尝试记录和每日状态（不含凭据）
+- `zcode-ledger.json`：ZCode 已确认领取台账（不含 JWT，只存身份哈希和套餐 / 时间）
+- `config.json`：上游的开关、时间等设置
+
+不要提交这些文件；它们默认不在项目目录里。共享代码或截图前先检查有没有 token / cookie。若怀疑泄露，立刻在对应平台退出登录 / 撤销会话。
+
+## 测试与验证边界
+
+```powershell
+npm test
+# 或
 node --test "test/*.test.js"
 ```
 
-## 标签
+本机验证结果：**363 个测试，358 通过，5 个在 Windows 上因 POSIX 权限 / 路径断言跳过**，0 失败。测试覆盖：ZCode 套餐解析与优先级、活动时间窗、台账去重、领取 / 1003 / 3007 / 401、OAuth init→poll→保存、干跑零请求；豆包 launch→detail→claim→回读、pending 不重复 POST、SDK 手动提示、CLI 的凭据落盘；独立 Web 控制台的页面、静态资源、Host 防护、CSRF、`onlyIds` 范围限制、ZCode / WorkBuddy 脱敏账号 API；Windows `openBrowser()` 的 `rundll32` 回归；以及 AutoClaw 已签到映射、Loomy 每日积分刷新、CodeBuddy International 401 / 每日活跃会话、KukuAI 输出解析、CLI `set` 新凭据、`/all` 全量面板和 22 个入口的状态范围。
 
-方便搜索和归类：
+另外用本机 Chrome 无头模式实际打开了控制台并检查了空状态、豆包 Cookie 弹窗、浏览器授权弹窗（登录接口用 mock，不会访问真实 OAuth）；还在页面里通过 UI 添加 / 删除过一个**演示用 WorkBuddy token**（仅存在于临时测试数据目录，不是真实账号）。控制台截图在 [docs/web-console.png](./docs/web-console.png)。
 
-**功能**
-`签到` `自动签到` `每日签到` `连续签到` `打卡` `领取` `积分` `智点` `额度`
-`多账号` `多账户` `账号池` `自定义签到` `自定义服务` `DIY` `扩展`
-`Epic 免费游戏` `Epic 每周免费游戏` `每周免费游戏` `喜加一` `免费游戏` `游戏库` `多地区` `锁区` `epic-games` `free-games`
+Windows 浏览器启动的真实回归：用修复后的 `openBrowser()` 打开一个临时本地测试地址，本机默认浏览器发出了对该地址的 GET 请求（`/__open-browser-smoke__?platform=ide&x=1`），没有出现文件找不到弹窗。
 
-**服务**
-`MiniMax Code` `WPS 灵犀` `百度 DuMate` `搭子` `AStudio` `星火` `Qoder` `Trae` `豆包`
-`华为 CodeArts` `华为云` `OfficeAce` `腾讯 WorkBuddy` `WorkBuddy 国际版` `workbuddy.ai` `CodeBuddy` `商汤小浣熊` `小浣熊` `xiaohuanxiong`
-`天翼 AI` `TeleAgent` `teleagent` `agent.teleai.com.cn`
-`有道` `有道 LobsterAI` `LobsterAI` `lobsterai` `lobsterai.youdao.com` `网易有道`
-`Epic Games` `Epic Games Store` `Epic游戏商城` `epicgames.com`
+**没有用真实账号做线上签到验证**（本机没有你的凭据）。协议来自 2026-12-18～21 仍在更新的公开项目，测试通过 mock HTTP 验证；上线前请先用 `status trio` 检查登录态，再执行一次 `checkin trio` 并观察结果。
 
-**技术**
-`DeepSeek Harness` `dsh` `dsh-plugin` `cordis` `插件` `面板` `dashboard`
-`北京时区` `beijing-time` `零配置` `本机凭据` `OAuth`
+## 已知边界
 
-## 贡献者
+- 这是非官方自动化。接口或活动规则变更后会失效；请更新 fork 或按 `lib/providers/*.js` 的注释修改。
+- 豆包领取若被要求活动页 SDK 签名，会返回需要手动处理，不会伪造 `biz_params`，也不会反复提交领取。
+- ZCode 是领取限时套餐活动，不是每天固定发积分；当前没有可领套餐是正常结果。验证码不会被自动破解。
+- ZCode `login` 要求浏览器能访问 `zcode.z.ai`；在无图形界面的 Linux 服务器上可能只能复制脚本打印的授权地址到别的机器打开，或先手动 `set`。
+- 本工具不会上传凭据到我们的服务器。它直接访问各平台接口；本仓库不包含遥测。
+- WorkBuddy 国际版与国内版是独立账号；豆包只覆盖网页活动「天天领额度」。
+- Web 控制台只在启动它的终端进程存活期间可用，不是多用户托管服务，也没有登录保护；它默认只监听本机回环地址，请不要把端口直接暴露到公网。
+- 新接入平台多数使用手动 token / Cookie（完整面板「配置凭据」或 CLI `set`）；KukuAI 需要本机 Python 3.8+；CodeBuddy International 每日活跃会创建一次真实对话；所有接口和活动规则都可能改版。
+- 没有接入 `CatPaw`（无每日签到）和 `StepCode`（限时 / 限量 / 实名额度活动，不是每日签到）；没有把 Cursor / Copilot / Claude Code / Codex 等没有签到机制的产品硬加进来。
 
-感谢以下朋友的贡献：
+## 许可证 / 来源
 
-- [@holyhigh-dodo10901](https://github.com/holyhigh-dodo10901)：支持 Qoder 国内版（CN）客户端的登录态识别（[#1](https://github.com/AIcivilization/dsh-checkin-all/pull/1)）
-- [@lingkai0123](https://github.com/lingkai0123)：定位「设置 → 自动签到」页面空白的根因，并给出修复方案（[#2](https://github.com/AIcivilization/dsh-checkin-all/issues/2)）
-- [@ink1453](https://github.com/ink1453)：修复 MiniMax Code 签到 HTTP 400/401——补上网关签名头、处理 307 丢 token、厘清区域账号结论（[#3](https://github.com/AIcivilization/dsh-checkin-all/pull/3)）
-- [@appllove](https://github.com/appllove) 定位了 Windows 上 Qoder 桌面登录识别问题（[#4](https://github.com/AIcivilization/dsh-checkin-all/issues/4)），复现了换轮前误记「今天已签」的情况并提出修复方案（[#5](https://github.com/AIcivilization/dsh-checkin-all/issues/5)）。
-- [@TTcheng](https://github.com/TTcheng)：定位 MiniMax Code 12-17 起签到「合成成功响应」不入账的根因——网关按 User-Agent 判真客户端，并给出浏览器 UA 与账本复核方案（[#6](https://github.com/AIcivilization/dsh-checkin-all/issues/6)）。
-- [@xiedou9](https://github.com/xiedou9)：指出小浣熊每日积分需要 `setting_info` + `points/grant` 两步领取（只发心跳会拿不到当日积分），并核对官方客户端与接口依据（[#8](https://github.com/AIcivilization/dsh-checkin-all/issues/8)）。
-- [@z291173301](https://github.com/z291173301)：修复 CodeArts 统计接口顶层对象被误读导致积分账户被误判的问题，并实现 IAM OAuth（PKCE + DPoP）登录与 `refresh_token` 自动续期、多账号写入修正（[#9](https://github.com/AIcivilization/dsh-checkin-all/pull/9)）。
-
-欢迎提 Issue 和 PR。
-
-## License
-
-MIT
+- 主项目：[AIcivilization/dsh-checkin-all](https://github.com/AIcivilization/dsh-checkin-all)，MIT，Copyright (c) 2026 AIcivilization。
+- ZCode 协议移植自 [L0NE-6/ZCode-Daily](https://github.com/L0NE-6/ZCode-Daily)，MIT，Copyright (c) 2026 L0NE-6。
+- 豆包修正参考 [L0NE-6/DoubaoWork-Daily](https://github.com/L0NE-6/DoubaoWork-Daily)，MIT，Copyright (c) 2026 L0NE-6。
+- 新增平台协议：`lin2670/magpie-plugins`（MIT，vendored AutoClaw 与 Loomy 模块）、`L0NE-6/KukuAI-Daily`（MIT，vendored Python 脚本）。CodeBuddy International 的每日活跃请求形态参考公开社区资料；详细归属见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- 保留上游 `LICENSE`、上游原版说明 [README.upstream.md](./README.upstream.md) 以及 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。L0NE-6 的来源与转载边界也请一并阅读，不要用作者身份或该品牌做误导性宣传。

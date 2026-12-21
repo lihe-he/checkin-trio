@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#4f46e5">
+  <title>Checkin Trio · 签到三件套</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/trio.css">
+</head>
+<body>
+  <a class="skip-link" href="#providers">跳到签到服务</a>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">✓</div>
+        <div>
+          <p class="eyebrow">LOCAL CHECK-IN CONSOLE</p>
+          <h1>签到三件套</h1>
+          <p class="tagline">WorkBuddy · 豆包 · ZCode <span class="dot" aria-hidden="true">•</span> 只在本机运行</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <a class="btn btn-ghost" href="/all" title="打开上游完整面板，管理全部内置签到服务">全部服务</a>
+        <span id="version-badge" class="version-badge hidden"></span>
+        <button id="refresh" class="btn btn-ghost" type="button">刷新状态</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero card" aria-labelledby="greeting">
+        <div class="hero-copy">
+          <p class="eyebrow">今日概况</p>
+          <h2 id="greeting">正在读取状态…</h2>
+          <p id="hero-note" class="hero-note">正在向本机服务读取三个平台的账号与签到状态。</p>
+        </div>
+        <div class="hero-stats" aria-label="概览统计">
+          <div class="stat">
+            <span class="stat-value" id="stat-configured">–</span>
+            <span class="stat-label">已配置服务</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="stat-done">–</span>
+            <span class="stat-label">本机记录已签</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="stat-refreshed">–</span>
+            <span class="stat-label">上次刷新</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="actionbar card" aria-label="快捷操作">
+        <div>
+          <h2>快捷操作</h2>
+          <p id="action-note" class="muted">签到只会对已配置的账号发起请求。</p>
+        </div>
+        <div class="actions">
+          <button id="run-dry" class="btn btn-soft" type="button">全部干跑</button>
+          <button id="run-all" class="btn btn-primary" type="button">全部签到</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="providers-title">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">PLATFORMS</p>
+            <h2 id="providers-title">三个平台 · 五个入口</h2>
+          </div>
+          <span class="muted small">国内版 / 国际版分别管理</span>
+        </div>
+        <div id="providers" class="provider-grid" aria-live="polite">
+          <div class="loading-card">正在读取签到服务…</div>
+        </div>
+      </section>
+
+      <section class="recent card" aria-labelledby="recent-title">
+        <div class="section-head compact">
+          <div>
+            <p class="eyebrow">ACTIVITY</p>
+            <h2 id="recent-title">最近记录</h2>
+          </div>
+        </div>
+        <div id="recent" class="recent-list">
+          <p class="empty">正在读取最近记录…</p>
+        </div>
+      </section>
+
+      <section class="tips card">
+        <h2>怎么开始？</h2>
+        <div class="tip-grid">
+          <div>
+            <span class="tip-number">01</span>
+            <h3>浏览器登录</h3>
+            <p>WorkBuddy / ZCode 点击卡片上的「浏览器登录」，在官方授权页完成登录即可。</p>
+          </div>
+          <div>
+            <span class="tip-number">02</span>
+            <h3>粘贴豆包 Cookie</h3>
+            <p>豆包用「管理账号」里的 Cookie 表单；也可以试试「从本机豆包读取」。</p>
+          </div>
+          <div>
+            <span class="tip-number">03</span>
+            <h3>先干跑再签到</h3>
+            <p>「全部干跑」不会发签到或领取请求；确认状态后再点「全部签到」。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Checkin Trio · 本地控制台</span>
+      <span>凭据只保存在本机数据目录，不在页面或日志里回显原文</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <dialog id="account-dialog" class="dialog">
+    <div class="dialog-card wide">
+      <button id="account-close" class="dialog-x" type="button" aria-label="关闭账号管理">×</button>
+      <div id="account-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="login-dialog" class="dialog">
+    <div class="dialog-card">
+      <button id="login-close" class="dialog-x" type="button" aria-label="关闭登录">×</button>
+      <div class="login-head">
+        <div id="login-icon" class="login-icon" aria-hidden="true">✓</div>
+        <div>
+          <p class="eyebrow">BROWSER AUTHORIZATION</p>
+          <h2 id="login-title">浏览器授权登录</h2>
+        </div>
+      </div>
+      <p id="login-detail" class="modal-lede">正在生成授权链接…</p>
+      <div id="login-status-row" class="login-status-row">
+        <span id="login-spinner" class="spinner" aria-hidden="true"></span>
+        <span id="login-status" role="status">正在发起登录…</span>
+      </div>
+      <div class="modal-actions">
+        <a id="login-link" class="btn btn-primary hidden" target="_blank" rel="noopener noreferrer">打开授权页面 ↗</a>
+        <button id="login-cancel" class="btn btn-ghost" type="button">取消并关闭</button>
+      </div>
+      <p class="modal-footnote">授权在这台电脑上完成，不需要把密码交给本工具。如果浏览器没有自动打开，请点击「打开授权页面」。</p>
+    </div>
+  </dialog>
+
+  <script src="/trio.js" defer></script>
+</body>
+</html>

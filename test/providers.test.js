@@ -118,11 +118,11 @@ test('灵犀从任务列表里挑出签到任务', () => {
   assert.equal(pickDailyTask(null), null)
 })
 
-test('注册表里有十五个服务，元信息齐全', () => {
+test('注册表里有十五个上游服务 + ZCode 国内/国际，元信息齐全', () => {
   const providers = createProviders({ log: () => {} })
-  assert.deepEqual(providers.ids(), ['minimax', 'lingxi', 'dumate', 'astudio', 'qoder', 'trae', 'doubao', 'codearts', 'buddy', 'buddy-intl', 'xiaohuanxiong', 'teleagent', 'officeace', 'epic', 'lobsterai'])
+  assert.deepEqual(providers.ids(), ['minimax', 'lingxi', 'dumate', 'astudio', 'qoder', 'trae', 'doubao', 'codearts', 'buddy', 'buddy-intl', 'zcode', 'zcode-intl', 'autoclaw', 'autoclaw-intl', 'loomy', 'kukuai', 'codebuddy-intl', 'xiaohuanxiong', 'teleagent', 'officeace', 'epic', 'lobsterai'])
   const meta = providers.meta()
-  assert.equal(meta.length, 15)
+  assert.equal(meta.length, 22)
   const lingxi = meta.find(m => m.id === 'lingxi')
   assert.equal(lingxi.name, 'WPS 灵犀')
   assert.equal(lingxi.timeZoneMode, 'fixed')
@@ -496,7 +496,7 @@ test('AStudio clientType 按平台上报：win32=21，darwin=22', () => {
   assert.equal(resolveClientType('linux'), '22')
 })
 
-test('AStudio 凭据目录：Windows 用 USERPROFILE/.acode，macOS 用 ~/.acode', () => {
+test('AStudio 凭据目录：Windows 用 USERPROFILE/.acode，macOS 用 ~/.acode', { skip: process.platform === 'win32' && '该断言模拟 macOS 的 POSIX 路径，macOS/Linux 才可运行' }, () => {
   // macOS 默认候选
   const mac = astudioStateDir({ HOME: '/Users/wf' })
   assert.equal(mac, '/Users/wf/.acode/acode/userdata')
@@ -1176,7 +1176,7 @@ test('自定义服务：导入后出现在卡片列表里', async () => {
 
   const providers = await createProvidersAsync({ log: () => {}, env })
   const meta = providers.meta()
-  assert.equal(meta.length, 16, '15 内置 + 1 自定义')
+  assert.equal(meta.length, 23, '22 内置 + 1 自定义')
   const card = meta.find(m => m.id === 'demoSite')
   assert.ok(card, '自定义卡片要出现')
   assert.equal(card.short, '演示')
@@ -1202,7 +1202,7 @@ test('自定义服务：提示词包含 JSON 模板和内置 id 提醒', () => {
   assert.match(p, /data\.list\[0\]/, '要说明数组下标写法')
 })
 
-test('自定义服务：凭据目录权限 600', async () => {
+test('自定义服务：凭据目录权限 600', { skip: process.platform === 'win32' && 'Windows 不按 POSIX mode 位实现 chmod' }, async () => {
   const home = await mkdtemp2(join2(tmpdir2(), 'cs3-'))
   const env = { ...process.env, DSH_CHECKIN_ALL_HOME: home }
   await upsertCustomService({ id: 'permSite', checkin: { url: 'https://a.com/x' } }, env)
@@ -1215,7 +1215,7 @@ test('自定义服务：凭据目录权限 600', async () => {
 // 与国际版（com.qoder.app.stable / 钥匙串「Qoder App Safe Storage」）两套发行版。
 // 只认国际版目录时，装了 CN 版的 macOS 用户会被误判成「未登录」。
 
-test('Qoder 目录探测：国内版优先，国际版兜底', () => {
+test('Qoder 目录探测：国内版优先，国际版兜底', { skip: process.platform === 'win32' && '该断言模拟 macOS 的 POSIX 路径，macOS/Linux 才可运行' }, () => {
   const dirs = qoderLoginDirs({ HOME: '/Users/demo' }, 'darwin')
   assert.equal(dirs.length, 2)
   assert.equal(dirs[0].dir, '/Users/demo/Library/Application Support/com.qodercn.app.stable')

@@ -116,6 +116,13 @@ const ICON_FILES = {
   codearts: 'codearts.png',
   buddy: 'buddy.png',
   'buddy-intl': 'buddy.png',
+  zcode: 'zcode.svg',
+  'zcode-intl': 'zcode.svg',
+  autoclaw: 'autoclaw.svg',
+  'autoclaw-intl': 'autoclaw.svg',
+  loomy: 'loomy.svg',
+  kukuai: 'kukuai.svg',
+  'codebuddy-intl': 'codebuddy.svg',
   xiaohuanxiong: 'xiaohuanxiong.png',
   teleagent: 'teleagent.png',
   officeace: 'officeace.png',
@@ -402,7 +409,7 @@ function renderDetail() {
   // 浏览器授权式登录（没有设备码，弹窗里只显示「等待浏览器授权」）
   const browserLogin = p.id === 'codearts' || p.id === 'buddy' || p.id === 'buddy-intl' || p.id === 'officeace' || p.id === 'lobsterai' || WINDOW_LOGIN_IDS.includes(p.id)
   // 支持手动配置凭据的服务
-  const canManual = ['lingxi', 'dumate', 'astudio', 'trae', 'codearts', 'xiaohuanxiong', 'teleagent', 'lobsterai'].includes(p.id)
+  const canManual = ['lingxi', 'dumate', 'astudio', 'trae', 'codearts', 'xiaohuanxiong', 'teleagent', 'lobsterai', 'autoclaw', 'autoclaw-intl', 'loomy', 'kukuai', 'codebuddy-intl'].includes(p.id)
   // 只能登录、不能手填凭据，但也有多个账号要列出来（可删）
   const listOnly = p.id === 'officeace' || p.id === 'epic'
   const isDoubao = p.id === 'doubao'
@@ -420,6 +427,11 @@ function renderDetail() {
     xiaohuanxiong: 'xhx_token 的值，或整条 Cookie（不想手填就点上面的「登录」，弹窗口自己登）',
     teleagent: 'operationToken 的值，或整条 Cookie（不想手填就点上面的「登录」，弹窗口自己登）',
     lobsterai: 'accessToken 或 accessToken,refreshToken（逗号分隔），也可以直接粘贴 {"accessToken":"…","refreshToken":"…"}',
+    autoclaw: 'access[|refresh|deviceId]（智谱 AutoClaw 国内版；后两项可省）',
+    'autoclaw-intl': 'access[|refresh|deviceId]（AutoClaw 国际版；后两项可省）',
+    loomy: 'Loomy session（从浏览器登录态或导出工具取得）',
+    kukuai: '库库 AI 完整 Cookie（至少包含 BDUSS；建议同时带 PTOKEN 和同会话字段）',
+    'codebuddy-intl': 'CodeBuddy International 的 access_token（每日活跃会话；会创建一次极短的 “Hi” 会话）',
   }[p.id]
 
   box.innerHTML = `
@@ -934,6 +946,27 @@ const CRED_FIELDS = {
     return { accountId, token, ...(ssoSessionId ? { ssoSessionId } : {}) }
   },
   trae: (v) => ({ token: v }),
+  autoclaw: (v) => {
+    const [access, refresh, deviceId] = v.replace(/^Bearer\s+/i, '').split('|').map(x => x.trim())
+    if (!access) return { error: 'AutoClaw 需要 access token（可写成 access|refresh|deviceId）' }
+    return { access, ...(refresh ? { refresh } : {}), ...(deviceId ? { deviceId } : {}) }
+  },
+  'autoclaw-intl': (v) => CRED_FIELDS.autoclaw(v),
+  loomy: (v) => {
+    const access = String(v || '').trim().replace(/^Bearer\s+/i, '')
+    if (!access) return { error: 'Loomy 需要 session' }
+    return { access }
+  },
+  kukuai: (v) => {
+    const cookie = String(v || '').trim().replace(/^Cookie:\s*/i, '').replace(/\s*\r?\n\s*/g, ' ')
+    if (!/(?:^|;\s*)BDUSS=[^;\s]+/i.test(cookie)) return { error: '库库 AI 需要完整 Cookie（至少包含 BDUSS）' }
+    return { cookie }
+  },
+  'codebuddy-intl': (v) => {
+    const access = String(v || '').trim().replace(/^Bearer\s+/i, '')
+    if (!access) return { error: 'CodeBuddy International 需要 access_token' }
+    return { access }
+  },
   codearts: (v) => {
     const [access_key_id, secret_access_key, security_token] = v.split(',').map(x => x.trim())
     if (!access_key_id || !secret_access_key) return { error: 'CodeArts 需要 access_key_id 和 secret_access_key（逗号分隔）' }

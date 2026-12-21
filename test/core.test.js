@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile, mkdir, stat, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   CLIENT_ID, credentialAccount, credentialKey, listNamespaces, matrixOrigin, accountOrigin, namespacePaths,
@@ -252,7 +253,7 @@ test('saveConfig 按服务合并 providers，不冲掉别的服务', async () =>
   }
 })
 
-test('凭据文件是私密的 0600（App 会检查权限）', async () => {
+test('凭据文件是私密的 0600（App 会检查权限）', { skip: process.platform === 'win32' && 'Windows 不按 POSIX mode 位实现 chmod' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dshmm-'))
   const ns = namespacePaths({ buildEnv: 'prod', region: 'en' }, dir)
   await mkdir(ns.home, { recursive: true, mode: 0o700 })
@@ -281,7 +282,7 @@ async function withServer(fn, opts = {}) {
   const PREFIX = '/api-dsh-checkin-all'
   const handle = createHandler({
     prefix: PREFIX,
-    pkgRoot: new URL('..', import.meta.url).pathname,
+    pkgRoot: fileURLToPath(new URL('..', import.meta.url)),
     env: opts.env || process.env,
     runner: {
       meta: () => [
@@ -664,7 +665,7 @@ test('服务端没给连续天数时不清零本地（AStudio 这类）', async 
 
 // ── 凭据存储安全 ──
 
-test('凭据目录和文件权限：700 / 600，且目录被改宽后会自动收紧', async () => {
+test('凭据目录和文件权限：700 / 600，且目录被改宽后会自动收紧', { skip: process.platform === 'win32' && 'Windows 不按 POSIX mode 位实现 chmod' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dshmm-perm-'))
   const home = join(dir, 'checkin')
   const env = { ...process.env, HOME: dir, DSH_CHECKIN_ALL_HOME: home }

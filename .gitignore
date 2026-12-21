@@ -3,3 +3,11 @@ node_modules/
 .DS_Store
 xfyun-output/
 .workbuddy-ai/
+_test-output.txt
+*.log
+.env
+.env.*
+.kuku_stoken.json
+kuku-stoken-cache.json
+.web-preview-data/
+web-preview/
